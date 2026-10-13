@@ -121,6 +121,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
+      /* O tradutor automático do navegador mexe na tela por fora e derruba o app. */
+      { name: "google", content: "notranslate" },
       { title: "EG Mix — Sorveteria e Confeitaria" },
       { name: "description", content: "Sistema de vendas, caixa e relatórios da EG Mix." },
       { name: "author", content: "EG Mix" },
@@ -156,7 +158,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="pt-BR" translate="no" className="notranslate">
       <head>
         <HeadContent />
       </head>

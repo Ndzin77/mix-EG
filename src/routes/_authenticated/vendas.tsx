@@ -22,7 +22,8 @@ import { CampoQtd } from "@/components/pdv/campo-qtd";
 import { GradeProdutos } from "@/components/pdv/grade-produtos";
 import { ModalCliente } from "@/components/pdv/modal-cliente";
 import { ModalCobranca } from "@/components/pdv/modal-cobranca";
-import { resumoCobranca, type CobrancaEstado } from "@/lib/cobranca";
+import { cent, resumoCobranca, type CobrancaEstado } from "@/lib/cobranca";
+import { BlindagemPdv } from "@/components/pdv/blindagem";
 
 import { PainelLateral } from "@/components/pdv/painel-lateral";
 import {
@@ -189,7 +190,17 @@ function VendasPage() {
   const resultados = useMemo(() => buscar(catalogo, termo), [catalogo, termo]);
   const buscando = termo.trim().length > 0;
 
-  const total = useMemo(() => carrinho.reduce((s, i) => s + i.preco * i.qtd, 0), [carrinho]);
+  /* Soma em centavos inteiros: o total é exato com peso, sabores e várias linhas. */
+  const total = useMemo(
+    () =>
+      carrinho.length === 0
+        ? 0
+        : Math.max(
+            0,
+            Math.round(carrinho.reduce((s, i) => s + Math.round(i.preco * i.qtd * 100), 0)) / 100,
+          ),
+    [carrinho],
+  );
   const itens = useMemo(() => carrinho.reduce((s, i) => s + i.qtd, 0), [carrinho]);
   const totalAnimado = useContagem(total);
 
@@ -803,8 +814,9 @@ function VendasPage() {
           </div>
         ) : null}
 
+        <BlindagemPdv>
         {carrinho.length === 0 ? (
-          <div className="relative z-10 flex min-h-0 flex-1 flex-col">
+          <div key="pdv-catalogo" className="relative z-10 flex min-h-0 flex-1 flex-col">
             <GradeProdutos
               catalogo={catalogo}
               carregando={produtosQuery.isLoading}
@@ -812,7 +824,8 @@ function VendasPage() {
             />
           </div>
         ) : (
-          carrinho.map((item, i) => (
+          <div key="pdv-lista" className="relative z-10 flex flex-col gap-2">
+          {carrinho.map((item, i) => (
             <div
               key={item.uid}
               style={{ animationDelay: `${Math.min(i, 8) * 22}ms` }}
@@ -822,7 +835,6 @@ function VendasPage() {
                 ultimo === item.id && "flash-in border-success",
               )}
             >
-
               <div className="flex min-w-0 items-center gap-3">
                 <Foto produto={item} url={urlDe(item.foto)} className="size-11 shrink-0" />
                 <div className="min-w-0">
@@ -851,7 +863,6 @@ function VendasPage() {
                     destaque={bump === item.uid}
                     onDefinir={(n) => definirQtd(item, n)}
                   />
-
                   <button
                     aria-label={`Mais um ${item.nome}`}
                     onClick={() => alterar(item.uid, 1)}
@@ -861,7 +872,7 @@ function VendasPage() {
                   </button>
                 </div>
                 <p className="money min-w-[6rem] text-right text-2xl leading-none">
-                  R$ {brl(item.preco * item.qtd)}
+                  R$ {brl(cent(item.preco * item.qtd))}
                 </p>
                 <button
                   aria-label={`Remover ${item.nome}`}
@@ -872,8 +883,10 @@ function VendasPage() {
                 </button>
               </div>
             </div>
-          ))
+          ))}
+          </div>
         )}
+        </BlindagemPdv>
       </div>
 
       {/* Desfazer no lugar de confirmar: erro barato, fluxo intacto. */}

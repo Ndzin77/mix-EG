@@ -92,31 +92,31 @@ export function MarcaDagua() {
   const mascara = "radial-gradient(closest-side, #000 45%, transparent 92%)";
 
 
+  /* Um invólucro fixo: os pedaços de dentro podem aparecer e sumir sem
+     bagunçar os vizinhos da lista. */
   return (
-    <>
-      {cor ? (
-        <div
-          aria-hidden
+    <div aria-hidden className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
+      <div
+        style={{
+          backgroundImage: cor
+            ? `radial-gradient(70% 55% at 50% 45%, ${cor.suave}, transparent 75%)`
+            : undefined,
+        }}
+        className="absolute inset-0"
+      />
+      {logo ? (
+        <img
+          src={logo}
+          alt=""
           style={{
-            backgroundImage: `radial-gradient(70% 55% at 50% 45%, ${cor.suave}, transparent 75%)`,
+            opacity: opacidade,
+            maskImage: mascara,
+            WebkitMaskImage: mascara,
           }}
-          className="pointer-events-none absolute inset-0 z-0"
+          className="absolute left-1/2 top-1/2 w-[80%] max-w-2xl -translate-x-1/2 -translate-y-1/2 select-none transition-opacity duration-300"
         />
       ) : null}
-      {logo ? (
-      <img
-        src={logo}
-        alt=""
-        aria-hidden
-        style={{
-          opacity: opacidade,
-          maskImage: mascara,
-          WebkitMaskImage: mascara,
-        }}
-        className="pointer-events-none absolute left-1/2 top-1/2 z-0 w-[80%] max-w-2xl -translate-x-1/2 -translate-y-1/2 select-none transition-opacity duration-300"
-      />
-      ) : null}
-    </>
+    </div>
   );
 }
 

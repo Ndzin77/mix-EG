@@ -194,26 +194,40 @@ export function Realce({ texto, termo }: { texto: string; termo: string }) {
 
 /** O número não pula: ele corre. Movimento contínuo é o que o cérebro
  *  interpreta como "isso mudou por causa do que eu fiz". */
-export function useContagem(alvo: number) {
+export function useContagem(alvoBruto: number) {
+  /* Sempre em centavos exatos: nada de -0,00 nem dízimas. */
+  const alvo = Math.round((Number.isFinite(alvoBruto) ? alvoBruto : 0) * 100) / 100 || 0;
   const [valor, setValor] = useState(alvo);
   const ref = useRef(alvo);
   useEffect(() => {
     const inicio = ref.current;
-    if (inicio === alvo) return;
+    if (inicio === alvo) {
+      setValor(alvo);
+      return;
+    }
+    /* Zerou: crava no zero na hora, sem animação pendurada. */
+    if (alvo === 0) {
+      ref.current = 0;
+      setValor(0);
+      return;
+    }
     const t0 = performance.now();
     const dur = 320;
     let raf = 0;
     const passo = (t: number) => {
       const k = Math.min(1, (t - t0) / dur);
       const e = 1 - Math.pow(1 - k, 3);
-      const v = inicio + (alvo - inicio) * e;
+      const v = k >= 1 ? alvo : Math.max(0, Math.round((inicio + (alvo - inicio) * e) * 100) / 100);
       ref.current = v;
       setValor(v);
       if (k < 1) raf = requestAnimationFrame(passo);
-      else ref.current = alvo;
     };
     raf = requestAnimationFrame(passo);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      /* Interrompida no meio: a próxima parte do valor real, não do pedaço. */
+      ref.current = alvo;
+    };
   }, [alvo]);
-  return valor;
+  return alvo === 0 ? 0 : valor;
 }
