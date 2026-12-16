@@ -16,6 +16,7 @@ import { Route as MestreRouteImport } from './routes/mestre'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedAssinaturaRouteImport } from './routes/_authenticated/assinatura'
 import { Route as AuthenticatedCaixaRouteImport } from './routes/_authenticated/caixa'
+import { Route as AuthenticatedFiadosRouteImport } from './routes/_authenticated/fiados'
 import { Route as AuthenticatedPreparoRouteImport } from './routes/_authenticated/preparo'
 import { Route as AuthenticatedRelatoriosRouteImport } from './routes/_authenticated/relatorios'
 import { Route as AuthenticatedSaidasRouteImport } from './routes/_authenticated/saidas'
@@ -57,6 +58,11 @@ const AuthenticatedCaixaRoute = AuthenticatedCaixaRouteImport.update({
   path: '/caixa',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedFiadosRoute = AuthenticatedFiadosRouteImport.update({
+  id: '/fiados',
+  path: '/fiados',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedPreparoRoute = AuthenticatedPreparoRouteImport.update({
   id: '/preparo',
   path: '/preparo',
@@ -95,6 +101,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AuthenticatedAdminRoute
   '/assinatura': typeof AuthenticatedAssinaturaRoute
   '/caixa': typeof AuthenticatedCaixaRoute
+  '/fiados': typeof AuthenticatedFiadosRoute
   '/preparo': typeof AuthenticatedPreparoRoute
   '/relatorios': typeof AuthenticatedRelatoriosRoute
   '/saidas': typeof AuthenticatedSaidasRoute
@@ -109,6 +116,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AuthenticatedAdminRoute
   '/assinatura': typeof AuthenticatedAssinaturaRoute
   '/caixa': typeof AuthenticatedCaixaRoute
+  '/fiados': typeof AuthenticatedFiadosRoute
   '/preparo': typeof AuthenticatedPreparoRoute
   '/relatorios': typeof AuthenticatedRelatoriosRoute
   '/saidas': typeof AuthenticatedSaidasRoute
@@ -125,6 +133,7 @@ export interface FileRoutesById {
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
   '/_authenticated/assinatura': typeof AuthenticatedAssinaturaRoute
   '/_authenticated/caixa': typeof AuthenticatedCaixaRoute
+  '/_authenticated/fiados': typeof AuthenticatedFiadosRoute
   '/_authenticated/preparo': typeof AuthenticatedPreparoRoute
   '/_authenticated/relatorios': typeof AuthenticatedRelatoriosRoute
   '/_authenticated/saidas': typeof AuthenticatedSaidasRoute
@@ -141,6 +150,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/assinatura'
     | '/caixa'
+    | '/fiados'
     | '/preparo'
     | '/relatorios'
     | '/saidas'
@@ -155,6 +165,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/assinatura'
     | '/caixa'
+    | '/fiados'
     | '/preparo'
     | '/relatorios'
     | '/saidas'
@@ -170,6 +181,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin'
     | '/_authenticated/assinatura'
     | '/_authenticated/caixa'
+    | '/_authenticated/fiados'
     | '/_authenticated/preparo'
     | '/_authenticated/relatorios'
     | '/_authenticated/saidas'
@@ -238,6 +250,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCaixaRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/fiados': {
+      id: '/_authenticated/fiados'
+      path: '/fiados'
+      fullPath: '/fiados'
+      preLoaderRoute: typeof AuthenticatedFiadosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/preparo': {
       id: '/_authenticated/preparo'
       path: '/preparo'
@@ -287,6 +306,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRoute
   AuthenticatedAssinaturaRoute: typeof AuthenticatedAssinaturaRoute
   AuthenticatedCaixaRoute: typeof AuthenticatedCaixaRoute
+  AuthenticatedFiadosRoute: typeof AuthenticatedFiadosRoute
   AuthenticatedPreparoRoute: typeof AuthenticatedPreparoRoute
   AuthenticatedRelatoriosRoute: typeof AuthenticatedRelatoriosRoute
   AuthenticatedSaidasRoute: typeof AuthenticatedSaidasRoute
@@ -297,6 +317,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminRoute: AuthenticatedAdminRoute,
   AuthenticatedAssinaturaRoute: AuthenticatedAssinaturaRoute,
   AuthenticatedCaixaRoute: AuthenticatedCaixaRoute,
+  AuthenticatedFiadosRoute: AuthenticatedFiadosRoute,
   AuthenticatedPreparoRoute: AuthenticatedPreparoRoute,
   AuthenticatedRelatoriosRoute: AuthenticatedRelatoriosRoute,
   AuthenticatedSaidasRoute: AuthenticatedSaidasRoute,

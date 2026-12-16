@@ -86,7 +86,11 @@ export async function drenar(): Promise<{ subiram: number; falharam: number }> {
   let subiram = 0;
   let falharam = 0;
   try {
-    for (const op of [...listarFila()]) {
+    for (const pendente of [...listarFila()]) {
+      /* Uma operação anterior pode ter trocado o id provisório da conta.
+         Executar a carga atual, não a fotografia feita antes dessa troca. */
+      const op = listarFila().find((atual) => atual.id === pendente.id);
+      if (!op) continue;
       try {
         const resposta = await executores[op.tipo](op.carga);
         if (op.tmpId && typeof resposta?.id === "string") trocarTmpId(op.tmpId, resposta.id);

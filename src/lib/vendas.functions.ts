@@ -4,6 +4,7 @@ import { tenantDoUsuario } from "@/lib/auth-middleware";
 import { exigirAssinatura } from "@/lib/assinatura-guard";
 import { somarFormas, type ParteBanco, type PedidoBase } from "@/lib/pagamentos";
 import { faixaDaLoja } from "@/lib/relatorios";
+import { resumirPendencias, valorFiado } from "@/lib/fiado";
 import type { ReciboDados } from "@/lib/recibo";
 
 const itemSchema = z.object({
@@ -22,6 +23,12 @@ const pedidoSchema = z.object({
   /** número da operação gerado no aparelho: reenvio não duplica venda */
   client_op_id: z.string().min(6).max(80).optional(),
   label: z.string().min(1).default("Comanda"),
+  fiado: z.boolean().optional(),
+  fiado_telefone: z.string().max(40).nullable().optional(),
+  fiado_observacao: z.string().max(500).nullable().optional(),
+  fiado_vencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  aberto_em: z.string().datetime().optional(),
+  fechado_em: z.string().datetime().optional(),
   status: z.enum(["open", "paid", "cancelled"]).default("paid"),
   payment_method: formaSchema.nullable().optional(),
   /** desconto em reais aplicado no fechamento */
@@ -71,7 +78,7 @@ export const listarComandas = createServerFn({ method: "GET" })
     const { data, error } = await context.supabase
       .from("orders")
       .select(
-        "id, label, total, opened_at, order_items(id, product_id, product_name, unit_price, quantity, created_at, updated_at)",
+        "id, label, total, discount, opened_at, fiado, fiado_telefone, fiado_observacao, fiado_vencimento, order_items(id, product_id, product_name, unit_price, quantity, created_at, updated_at)",
       )
 
       .eq("status", "open")
@@ -116,7 +123,7 @@ export const resumoCaixa = createServerFn({ method: "GET" })
         .eq("status", "paid")
         .gte("closed_at", inicio.toISOString())
         .lt("closed_at", fim.toISOString()),
-      context.supabase.from("orders").select("total").eq("status", "open"),
+      context.supabase.from("orders").select("total, fiado").eq("status", "open"),
       context.supabase
         .from("expenses")
         .select("amount, category, origem")
@@ -158,7 +165,7 @@ export const resumoCaixa = createServerFn({ method: "GET" })
       if (org === "cash") saidasDinheiro += v;
     }
 
-    const aberto = (abertos.data ?? []).reduce((s, o) => s + Number(o.total ?? 0), 0);
+    const pendencias = resumirPendencias(abertos.data ?? []);
     const arred = (n: number) => Math.round(n * 100) / 100;
 
     return {
@@ -180,8 +187,7 @@ export const resumoCaixa = createServerFn({ method: "GET" })
       liquido: arred(entradas - totalSaidas),
       /** o que deve estar fisicamente na gaveta: vendas em dinheiro − retiradas em dinheiro */
       gaveta: arred((formas.cash ?? 0) - saidasDinheiro),
-      aberto: arred(aberto),
-      contasAbertas: abertos.data?.length ?? 0,
+      ...pendencias,
     };
   });
 
@@ -206,8 +212,7 @@ export const salvarPedido = createServerFn({ method: "POST" })
       }
     }
 
-    const bruto =
-      Math.round(data.items.reduce((s, i) => s + i.unit_price * i.quantity, 0) * 100) / 100;
+    const bruto = valorFiado(data.items);
     let desconto = Math.min(data.discount ?? 0, bruto);
     let total = Math.round((bruto - desconto) * 100) / 100;
 
@@ -233,9 +238,25 @@ export const salvarPedido = createServerFn({ method: "POST" })
     }
 
     const complemento = partes.slice(1).reduce((s, p) => s + p.amount, 0);
-    const fechadoEm = new Date().toISOString();
+    const fechadoEm = data.fechado_em ?? new Date().toISOString();
+    let eraFiado = data.fiado ?? false;
+    let abertura = data.aberto_em ?? fechadoEm;
+    if (data.id) {
+      const { data: anterior, error: erroAnterior } = await supabase.from("orders")
+        .select("fiado, opened_at, status").eq("id", data.id).maybeSingle();
+      if (erroAnterior) throw new Error(erroAnterior.message);
+      if (!anterior) throw new Error("Conta não encontrada.");
+      if (anterior.status !== "open") throw new Error("Essa conta já foi fechada. Atualize a lista.");
+      eraFiado = data.fiado ?? anterior.fiado;
+      abertura = anterior.opened_at;
+    }
     const base = {
       tenant_id: tenant,
+      ...(data.id ? {} : { opened_at: abertura }),
+      ...(data.fiado !== undefined ? { fiado: data.fiado } : {}),
+      ...(data.fiado_telefone !== undefined ? { fiado_telefone: data.fiado_telefone } : {}),
+      ...(data.fiado_observacao !== undefined ? { fiado_observacao: data.fiado_observacao } : {}),
+      ...(data.fiado_vencimento !== undefined ? { fiado_vencimento: data.fiado_vencimento } : {}),
       label: data.label,
       status: data.status,
       payment_method: pago ? (partes[0]?.method ?? data.payment_method ?? "cash") : null,
@@ -354,11 +375,15 @@ export const salvarPedido = createServerFn({ method: "POST" })
 
     const emDinheiro = partes.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
     const recebido = data.received ?? null;
-    const recibo: ReciboDados | null = pago
+    const recibo: ReciboDados | null = pago || eraFiado
       ? {
           id: orderId!,
           label: data.label,
-          data: fechadoEm,
+          tipo: eraFiado ? (pago ? "quitacao" : "fiado") : "venda",
+          dataPedido: abertura,
+          observacao: data.fiado_observacao ?? null,
+          vencimento: data.fiado_vencimento ?? null,
+          data: pago ? fechadoEm : abertura,
           itens: data.items.map((i) => ({
             nome: i.product_name,
             qtd: i.quantity,
@@ -389,7 +414,7 @@ export const reciboDaVenda = createServerFn({ method: "GET" })
     const { data: pedido, error } = await supabase
       .from("orders")
       .select(
-        "id, label, total, discount, payment_method, payment_method_2, amount_2, closed_at, opened_at",
+        "id, label, total, discount, payment_method, payment_method_2, amount_2, closed_at, opened_at, status, fiado, fiado_observacao, fiado_vencimento",
       )
       .eq("id", data.id)
       .maybeSingle();
@@ -407,7 +432,7 @@ export const reciboDaVenda = createServerFn({ method: "GET" })
 
     const total = Number(pedido.total ?? 0);
     const desconto = Number(pedido.discount ?? 0);
-    const pagamentos = partes.length
+    const pagamentos = pedido.status !== "paid" ? [] : partes.length
       ? partes.map((p) => ({ forma: p.method, valor: p.amount }))
       : (() => {
           const segundo = Math.min(Number(pedido.amount_2 ?? 0), total);
@@ -426,6 +451,10 @@ export const reciboDaVenda = createServerFn({ method: "GET" })
     return {
       id: pedido.id,
       label: pedido.label,
+      tipo: pedido.status === "paid" ? (pedido.fiado ? "quitacao" : "venda") : "fiado",
+      dataPedido: pedido.opened_at,
+      observacao: pedido.fiado_observacao,
+      vencimento: pedido.fiado_vencimento,
       data: pedido.closed_at ?? pedido.opened_at,
       itens: (itens ?? []).map((i) => ({
         nome: i.product_name,

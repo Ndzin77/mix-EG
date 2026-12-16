@@ -10,7 +10,6 @@ import {
   CreditCard,
   QrCode,
   ReceiptText,
-  TriangleAlert,
   Undo2,
   Wallet,
   CheckCircle2,
@@ -19,6 +18,7 @@ import { AppShell, PageHeader } from "@/components/app-shell";
 import { useContagem } from "@/components/pdv/comum";
 import { Dica } from "@/components/dica";
 import { ModalGaveta } from "@/components/caixa/modal-gaveta";
+import { PendenciasCaixa } from "@/components/caixa/pendencias-caixa";
 import { SeletorPeriodo } from "@/components/periodo/seletor-periodo";
 import { brl } from "@/lib/config";
 import { intervaloPreset, rotuloIntervalo, type Intervalo } from "@/lib/relatorios";
@@ -245,22 +245,7 @@ function CaixaPage() {
           </div>
         </section>
 
-        {caixa && caixa.contasAbertas > 0 ? (
-          <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-warning bg-warning-soft px-4 py-3">
-            <TriangleAlert className="size-5 shrink-0 text-warning-foreground" />
-            <p className="text-sm font-bold text-warning-foreground">
-              R$ {brl(caixa.aberto)} ainda a receber em {caixa.contasAbertas}{" "}
-              {caixa.contasAbertas === 1 ? "conta aberta" : "contas abertas"} — receba antes de
-              fechar o dia.
-            </p>
-            <Link
-              to="/vendas"
-              className="ml-auto shrink-0 rounded-lg border border-warning px-3 py-1.5 text-xs font-black uppercase tracking-wide text-warning-foreground"
-            >
-              Ver contas
-            </Link>
-          </div>
-        ) : null}
+        {caixa ? <PendenciasCaixa {...caixa} /> : null}
 
         <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
           {/* 2º nível: de onde veio o dinheiro. */}

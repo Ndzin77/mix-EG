@@ -10,6 +10,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { FormFiado } from "./form-fiado";
+import type { FiadoEntrada } from "@/lib/fiado";
 import { useConfirmar } from "@/components/confirmar";
 import { brl } from "@/lib/config";
 import { cent, resumoCobranca, type CobrancaEstado } from "@/lib/cobranca";
@@ -40,6 +42,7 @@ export function ModalCobranca({
   pendente,
   onFechar,
   onConfirmar,
+  onFiado,
 }: {
   bruto: number;
   alvo: string | null;
@@ -48,7 +51,9 @@ export function ModalCobranca({
   pendente: boolean;
   onFechar: () => void;
   onConfirmar: () => void;
+  onFiado?: (dados: FiadoEntrada) => void;
 }) {
+  const [fiado, setFiado] = useState(false);
   const {
     pagamento,
     desconto,
@@ -135,11 +140,12 @@ export function ModalCobranca({
       if (e.key === "Escape") {
         e.preventDefault();
         if (descontoAberto) setDescontoAberto(false);
-        else onFechar();
+        else if (fiado) setFiado(false);
+        else if (!pendente) onFechar();
         return;
       }
       /* Janelinha do desconto manda no teclado enquanto está aberta. */
-      if (descontoAberto) return;
+      if (descontoAberto || fiado) return;
       if (digitando(e.target)) return;
       if (e.key === "Enter") {
         e.preventDefault();
@@ -189,7 +195,7 @@ export function ModalCobranca({
       aria-modal="true"
       aria-label="Cobrança"
       className="overlay-in fixed inset-0 z-50 grid place-items-center bg-foreground/45 p-4"
-      onClick={onFechar}
+      onClick={() => { if (!pendente) onFechar(); }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -204,7 +210,7 @@ export function ModalCobranca({
             </h2>
           </div>
           <button
-            onClick={onFechar}
+            onClick={() => { if (!pendente) onFechar(); }}
             aria-label="Fechar cobrança"
             className="press grid size-11 shrink-0 place-items-center rounded-xl bg-secondary text-muted-foreground hover:text-foreground"
           >
@@ -217,7 +223,7 @@ export function ModalCobranca({
             <p className="text-sm font-bold text-muted-foreground line-through">R$ {brl(bruto)}</p>
           ) : null}
           <p className="money text-5xl leading-none text-primary">R$ {brl(aPagar)}</p>
-          {dividir && partes.length ? (
+          {!fiado && dividir && partes.length ? (
             <p
               className={cn(
                 "money mt-1 text-xl leading-none",
@@ -227,7 +233,7 @@ export function ModalCobranca({
               {quitado ? "Conta fechada" : `Falta R$ ${brl(falta)}`}
             </p>
           ) : null}
-          {Math.abs(diferenca) >= 0.005 ? (
+          {!fiado && Math.abs(diferenca) >= 0.005 ? (
             /* Faixa fina: a diferença aparece, sem pop-up e sem repetição. */
             <p
               className={cn(
@@ -242,6 +248,8 @@ export function ModalCobranca({
           ) : null}
         </div>
 
+        {onFiado ? <div className="px-6 py-4"><button type="button" aria-pressed={fiado} disabled={pendente || partes.length > 0} onClick={() => setFiado((v) => !v)} className="press w-full rounded-xl border-2 border-warning/50 bg-warning-soft px-4 py-3 text-sm font-black text-warning-foreground disabled:opacity-50">{fiado ? "Fiado selecionado" : "Fiado / Anotar na conta"}</button>{partes.length > 0 ? <p className="mt-1 text-xs text-muted-foreground">Remova as partes do pagamento antes de anotar toda a venda no fiado.</p> : null}</div> : null}
+        {fiado && onFiado ? <FormFiado total={aPagar} nomeInicial={alvo} pendente={pendente} onConfirmar={onFiado} onVoltar={() => setFiado(false)} /> : <>
         {/* Desconto abre uma janelinha; dividir é uma chave. O corpo fica limpo. */}
         <div className="mt-4 grid grid-cols-2 gap-2 px-6">
           <button
@@ -563,7 +571,7 @@ export function ModalCobranca({
 
           <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-3">
             <button
-              onClick={onFechar}
+              onClick={() => { if (!pendente) onFechar(); }}
               className="press rounded-2xl px-6 text-base font-bold text-muted-foreground hover:text-foreground"
             >
               Voltar <span className="kbd">Esc</span>
@@ -608,6 +616,7 @@ export function ModalCobranca({
             </button>
           ) : null}
         </div>
+        </>}
       </div>
     </div>
   );

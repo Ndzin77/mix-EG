@@ -78,19 +78,28 @@ export function FolhaRecibo({
 
       <div className="my-3 border-t border-dashed border-black/40" />
 
+      {dados.tipo === "fiado" || dados.tipo === "quitacao" ? (
+        <div className="mb-3 border-2 border-black p-2 text-center">
+          <p className="text-sm font-black">{dados.tipo === "fiado" ? "PRÉVIA DE PEDIDO — FIADO" : "RECIBO DE QUITAÇÃO"}</p>
+          <p className="text-xs font-bold">{dados.tipo === "fiado" ? "PENDENTE — NÃO COMPROVA PAGAMENTO" : "CONTA PAGA"}</p>
+        </div>
+      ) : null}
       {cfg.mostrarNumero || cfg.mostrarDataHora ? (
         <div className="flex justify-between text-[11px]">
           <span>{cfg.mostrarNumero ? `Recibo nº ${numeroRecibo(dados.id)}` : ""}</span>
           <span>{cfg.mostrarDataHora ? dataHora(dados.data) : ""}</span>
         </div>
       ) : null}
-      {cfg.mostrarConta ? <p className="text-[11px]">Conta: {dados.label}</p> : null}
+      {cfg.mostrarConta || dados.tipo === "fiado" || dados.tipo === "quitacao" ? <p className="text-[11px]">Conta: {dados.label}</p> : null}
       {cfg.mostrarOperador && dados.operador ? (
         <p className="text-[11px]">Operador: {dados.operador}</p>
       ) : null}
 
       <div className="my-3 border-t border-dashed border-black/40" />
 
+      {dados.tipo === "quitacao" && dados.dataPedido ? <p className="mb-2 text-[11px]">Pedido: {dataHora(dados.dataPedido)} · Pagamento: {dataHora(dados.data)}</p> : null}
+      {dados.vencimento ? <p className="text-[11px]">Acerto previsto: {dados.vencimento.split("-").reverse().join("/")}</p> : null}
+      {dados.observacao ? <p className="mb-2 whitespace-pre-line text-[11px]">{dados.observacao}</p> : null}
       <table className="w-full">
         <thead>
           <tr className="text-left text-[10px] uppercase tracking-wide">
@@ -131,7 +140,7 @@ export function FolhaRecibo({
         ) : null}
 
         <div className="flex justify-between pt-1 text-base font-black">
-          <span>TOTAL</span>
+          <span>{dados.tipo === "fiado" ? "TOTAL A PAGAR" : "TOTAL"}</span>
           <span>R$ {brl(dados.total)}</span>
         </div>
         {cfg.mostrarPagamentos
@@ -147,6 +156,7 @@ export function FolhaRecibo({
 
       <div className="my-3 border-t border-dashed border-black/40" />
 
+      {dados.tipo === "fiado" ? <div className="mb-4 mt-6 text-center text-[11px]"><p>________________________________</p><p>Assinatura do cliente</p><p className="mt-2 font-bold">PENDENTE DE PAGAMENTO</p></div> : null}
       {loja.mensagemRecibo ? (
         <p className="whitespace-pre-line text-center text-[11px]">{loja.mensagemRecibo}</p>
       ) : null}
@@ -221,7 +231,7 @@ export function ModalRecibo({
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
           <div>
-            <p className="eyebrow text-muted-foreground">Recibo</p>
+            <p className="eyebrow text-muted-foreground">{dados.tipo === "fiado" ? "Prévia de fiado" : dados.tipo === "quitacao" ? "Recibo de quitação" : "Recibo"}</p>
             <h2 className="font-display text-2xl leading-tight tracking-wide">
               nº {numeroRecibo(dados.id)}
             </h2>

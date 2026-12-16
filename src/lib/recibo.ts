@@ -11,6 +11,10 @@ export type ParteRecibo = { forma: FormaBanco; valor: number };
 
 /** Tudo que o papel precisa mostrar, já pronto — a tela só desenha. */
 export type ReciboDados = {
+  tipo?: "venda" | "fiado" | "quitacao";
+  dataPedido?: string;
+  observacao?: string | null;
+  vencimento?: string | null;
   id: string;
   label: string;
   /** quem atendeu, quando a loja quiser imprimir isso */

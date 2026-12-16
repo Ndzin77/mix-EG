@@ -84,6 +84,12 @@ export function seloPreco(p: Produto): string | null {
 }
 
 export type ComandaCard = {
+  fiado?: boolean;
+  desconto?: number;
+  valor?: number;
+  fiado_telefone?: string | null;
+  fiado_observacao?: string | null;
+  fiado_vencimento?: string | null;
   id: string;
   label: string;
   /** minutos em aberto — mostrado no modal de detalhes */

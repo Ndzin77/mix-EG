@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   ChevronDown,
+  Printer,
   Eye,
   EyeOff,
   Info,
@@ -19,6 +20,9 @@ import { brl, ehMesa, rotulosMesa, urgencia, useConfig } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { cancelarComanda, listarComandas } from "@/lib/vendas.functions";
 
+import { ModalRecibo } from "@/components/recibo/recibo";
+import type { ReciboDados } from "@/lib/recibo";
+import { situacaoFiado } from "@/lib/fiado";
 import { norm, type ComandaCard } from "./comum";
 import { EditorSalao } from "./editor-salao";
 import { ModalConta } from "./modal-conta";
@@ -33,11 +37,13 @@ export function PainelLateral({
   onNovoDestino,
   ativa,
   destino,
+  caderno = false,
 }: {
   onAbrir: (c: ComandaCard, receber: boolean) => void;
   onNovoDestino: (label: string) => void;
   ativa: string | null;
   destino: string | null;
+  caderno?: boolean;
 }) {
   const [config] = useConfig();
   const [editando, setEditando] = useState(false);
@@ -52,6 +58,7 @@ export function PainelLateral({
   const [detalhe, setDetalhe] = useState<string | null>(null);
 
 
+  const [recibo, setRecibo] = useState<ReciboDados | null>(null);
   const [filtro, setFiltro] = useState("");
   const queryClient = useQueryClient();
   const confirmar = useConfirmar();
@@ -96,9 +103,14 @@ export function PainelLateral({
 
   const contas = useMemo(
     () =>
-      (comandasQuery.data ?? []).map((c) => ({
+      (comandasQuery.data ?? []).filter((c) => Boolean(c.fiado) === caderno).map((c) => ({
         id: c.id,
         label: c.label,
+        fiado: c.fiado,
+        desconto: Number(c.discount ?? 0),
+        fiado_telefone: c.fiado_telefone,
+        fiado_observacao: c.fiado_observacao,
+        fiado_vencimento: c.fiado_vencimento,
         valor: Number(c.total ?? 0),
         min: Math.max(0, Math.round((agora - new Date(c.opened_at).getTime()) / 60000)),
         opened_at: c.opened_at,
@@ -114,7 +126,7 @@ export function PainelLateral({
 
 
       })),
-    [agora, comandasQuery.data],
+    [agora, comandasQuery.data, caderno],
   );
 
   /* Mapa do salão: existe só se a loja disse que tem salão. */
@@ -123,7 +135,7 @@ export function PainelLateral({
       rotulosMesa(config).map((label, i) => ({
         numero: i + 1,
         label,
-        conta: contas.find((c) => norm(c.label) === norm(label)),
+        conta: contas.find((c) => !c.fiado && norm(c.label) === norm(label)),
       })),
     [config, contas],
   );
@@ -131,12 +143,14 @@ export function PainelLateral({
   const avulsas = useMemo(() => {
     const q = filtro.trim().toLowerCase();
     return contas
-      .filter((c) => !(config.salaoAtivo && ehMesa(c.label, config)))
-      .filter((c) => !q || c.label.toLowerCase().includes(q))
+      .filter((c) => Boolean(c.fiado) === caderno)
+      .filter((c) => c.fiado || !(config.salaoAtivo && ehMesa(c.label, config)))
+      .filter((c) => !q || c.label.toLowerCase().includes(q) || (c.fiado_telefone ?? "").includes(q))
       .sort((a, b) => b.min - a.min);
-  }, [config, contas, filtro]);
+  }, [config, contas, filtro, caderno]);
 
   const pendente = contas.reduce((s, c) => s + c.valor, 0);
+  const pendenteCaderno = contas.filter((c) => c.fiado).reduce((s, c) => s + c.valor, 0);
   const ocupadas = mesas.filter((m) => m.conta).length;
 
   /* Olho por conta: o valor de uma some sem esconder o resto. */
@@ -165,8 +179,8 @@ export function PainelLateral({
             aria-label={aoVivo ? "Sincronizado ao vivo" : "Sem sincronia ao vivo"}
           />
           {contas.length === 0
-            ? "Nenhuma conta aberta"
-            : `${contas.length} ${contas.length === 1 ? "conta aberta" : "contas abertas"}`}
+            ? caderno ? "Nenhum fiado pendente" : "Nenhuma conta aberta"
+            : caderno ? `${contas.length} ${contas.length === 1 ? "fiado pendente" : "fiados pendentes"}` : `${contas.length} ${contas.length === 1 ? "conta aberta" : "contas abertas"}`}
         </span>
         {contas.length > 0 ? (
           <span className="flex items-center gap-1.5">
@@ -194,7 +208,7 @@ export function PainelLateral({
 
 
       {/* Salão é opcional: só aparece se a loja disse que tem. */}
-      <div className="shrink-0 border-b border-border px-4 py-4">
+      {!caderno ? <div className="shrink-0 border-b border-border px-4 py-4">
         <div className="mb-2.5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
           <h2 className="flex min-w-0 items-center gap-2 font-display text-2xl leading-none tracking-wide">
             <UtensilsCrossed className="size-5 shrink-0 text-muted-foreground" />
@@ -336,13 +350,12 @@ export function PainelLateral({
             Tem mesas na loja? Toque em <strong>Personalizar</strong> e monte o salão do seu jeito.
           </p>
         ) : null}
-      </div>
-
+      </div> : null}
       {/* Contas que não são mesa: nome de gente, delivery, viagem. */}
       <div className="shrink-0 space-y-2 border-b border-border px-4 py-3">
         <div className="flex items-center justify-between gap-2">
           <span className="eyebrow text-muted-foreground">
-            {config.salaoAtivo ? "Outras contas" : "Contas abertas"}
+            {caderno ? "Caderno de fiados" : config.salaoAtivo ? "Outras contas" : "Contas abertas"}
           </span>
           <span
             className={cn(
@@ -361,7 +374,7 @@ export function PainelLateral({
           <input
             value={filtro}
             onChange={(e) => setFiltro(e.target.value)}
-            placeholder="Nome do cliente"
+            placeholder={caderno ? "Nome ou telefone" : "Nome do cliente"}
             aria-label="Buscar conta aberta"
             className="h-11 w-full rounded-lg border border-border bg-card pl-9 pr-3 text-sm font-medium outline-none transition-colors focus:border-primary"
           />
@@ -375,13 +388,17 @@ export function PainelLateral({
               ? "Carregando…"
               : filtro
                 ? `Ninguém com “${filtro}” em aberto.`
+                : caderno
+                  ? "Nenhum fiado pendente. Tudo em dia."
                 : config.salaoAtivo
                   ? "Só o salão por aqui. Tudo em ordem 🍦"
                   : "Ninguém devendo agora 🍦"}
           </p>
         ) : (
           avulsas.map((c, i) => {
-            const u = config.cronometroAtivo
+            const hoje = new Date().toLocaleDateString("en-CA");
+            const fiadoStatus = situacaoFiado(c.fiado_vencimento, hoje);
+            const u = c.fiado ? { rotulo: fiadoStatus.rotulo, cor: fiadoStatus.atrasado ? "danger" as const : "warning" as const, peso: 0 } : config.cronometroAtivo
               ? urgencia(c.min, config)
               : { rotulo: "aberta", cor: "success" as const, peso: 0 };
             const barra =
@@ -406,7 +423,7 @@ export function PainelLateral({
                   "transition-all hover:-translate-y-0.5 hover:shadow-lg",
                   barra,
                   ativa === c.id && "ring-2 ring-primary",
-                  u.cor === "danger" && "seat-late",
+                  !c.fiado && u.cor === "danger" && "seat-late",
                 )}
               >
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
@@ -422,7 +439,7 @@ export function PainelLateral({
                       <span className="block truncate font-bold leading-tight">{c.label}</span>
                       <span className="block truncate text-xs text-muted-foreground">
                         {qtdItens} {qtdItens === 1 ? "item" : "itens"}
-                        {config.cronometroAtivo ? ` · há ${c.min} min` : ""}
+                        {c.fiado ? ` · fiado desde ${new Date(c.opened_at).toLocaleDateString("pt-BR")}` : config.cronometroAtivo ? ` · há ${c.min} min` : ""}
                       </span>
                     </span>
                   </button>
@@ -477,6 +494,11 @@ export function PainelLateral({
                   </span>
                 </div>
 
+                {c.fiado && (c.fiado_telefone || c.fiado_observacao || c.fiado_vencimento) ? <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+                  {c.fiado_telefone ? <p>{c.fiado_telefone}</p> : null}
+                  {c.fiado_vencimento ? <p>Acerto: {c.fiado_vencimento.split("-").reverse().join("/")}</p> : null}
+                  {c.fiado_observacao ? <p className="whitespace-pre-line">{c.fiado_observacao}</p> : null}
+                </div> : null}
                 {/* O que a pessoa pediu, sem abrir a conta. */}
                 {expandida === c.id ? (
                   <ul className="rise-in mt-2 space-y-1 rounded-lg bg-secondary/60 p-2.5 text-xs">
@@ -509,13 +531,18 @@ export function PainelLateral({
                   >
                     {visivel(c.id) ? `Receber R$ ${brl(c.valor)}` : "Receber"}
                   </button>
-                  <button
+                  {c.fiado ? <button type="button" aria-label={`Reimprimir prévia de ${c.label}`} onClick={() => setRecibo({
+                    id: c.id, tipo: "fiado", label: c.label, data: c.opened_at,
+                    observacao: c.fiado_observacao, vencimento: c.fiado_vencimento,
+                    itens: c.itens.map((it) => ({ nome: it.product_name, qtd: it.quantity, unitario: it.unit_price, subtotal: Math.round(it.unit_price * it.quantity * 100) / 100 })),
+                    bruto: c.valor + c.desconto, desconto: c.desconto, total: c.valor, pagamentos: [], recebido: null, troco: null,
+                  })} className="press flex items-center gap-1 rounded-lg bg-secondary px-3 py-2 text-xs font-bold"><Printer className="size-4" /> Prévia</button> : <button
                     onClick={() => onAbrir(c, false)}
                     title="Adicionar mais itens nesta conta"
                     className="press rounded-lg bg-secondary px-3 py-2 text-xs font-bold transition-colors hover:bg-primary-soft"
                   >
                     + Itens
-                  </button>
+                  </button>}
                   <button
                     onClick={async () => {
                       const ok = await confirmar({
@@ -539,9 +566,10 @@ export function PainelLateral({
         )}
       </div>
 
+      {recibo ? <ModalRecibo dados={recibo} loja={config} onFechar={() => setRecibo(null)} /> : null}
       <div className="shrink-0 space-y-1 border-t border-border bg-warning-soft/40 p-4">
         <div className="flex items-baseline justify-between text-sm">
-          <span className="eyebrow text-muted-foreground">Falta receber</span>
+          <span className="eyebrow text-muted-foreground">{caderno ? "Fiados a receber" : "Falta receber"}</span>
           <span className="money text-3xl leading-none text-warning-foreground">
             <span
               className={cn(
@@ -549,12 +577,12 @@ export function PainelLateral({
                 !todosVisiveis && "select-none blur-[5px]",
               )}
             >
-              R$ {brl(pendente)}
+              R$ {brl(caderno ? pendenteCaderno : pendente)}
             </span>
           </span>
         </div>
         <p className="text-xs text-muted-foreground">
-          {config.salaoAtivo
+          {caderno ? "Reimprima a prévia ou receba quando o cliente pagar." : config.salaoAtivo
             ? `Toque num ${config.termoMesa.toLowerCase()} livre para começar; num ocupado para ver a conta.`
             : "Anote a conta com um nome e receba quando o cliente voltar."}
         </p>

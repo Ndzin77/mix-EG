@@ -22,6 +22,7 @@ import { CampoQtd } from "@/components/pdv/campo-qtd";
 import { GradeProdutos } from "@/components/pdv/grade-produtos";
 import { ModalCliente } from "@/components/pdv/modal-cliente";
 import { ModalCobranca } from "@/components/pdv/modal-cobranca";
+import { valorFiado, type FiadoEntrada } from "@/lib/fiado";
 import { cent, resumoCobranca, type CobrancaEstado } from "@/lib/cobranca";
 import { BlindagemPdv } from "@/components/pdv/blindagem";
 
@@ -47,7 +48,7 @@ import { brl, useConfig } from "@/lib/config";
 
 import { cn } from "@/lib/utils";
 import { listarProdutos } from "@/lib/loja.functions";
-import type { PedidoInput } from "@/lib/vendas.functions";
+import { listarComandas, type PedidoInput } from "@/lib/vendas.functions";
 import { enviar } from "@/lib/offline";
 import { novoId } from "@/lib/fila-offline";
 import { AvisoErro } from "@/components/aviso-erro";
@@ -144,6 +145,9 @@ function VendasPage() {
   const [comandaAtiva, setComandaAtiva] = useState<{
     id: string;
     label: string;
+    fiado?: boolean;
+    desconto?: number;
+    abertura?: string;
     /** true = só somando itens numa conta que já existe */
     somando: boolean;
     jaNaConta: number;
@@ -358,6 +362,7 @@ function VendasPage() {
           ...(comandaAtiva?.id ? { id: comandaAtiva.id } : {}),
           label,
           status: "paid",
+          fechado_em: new Date().toISOString(),
           payment_method: partes[0]!.forma,
           discount: desconto,
           payments: partes.map((p) => ({ method: p.forma, amount: p.valor })),
@@ -378,6 +383,8 @@ function VendasPage() {
         /* Sem internet o recibo sai igual, montado com o que está na tela. */
         setRecibo({
           id: envio.opId,
+          tipo: comandaAtiva?.fiado ? "quitacao" : "venda",
+          ...(comandaAtiva?.abertura ? { dataPedido: comandaAtiva.abertura } : {}),
           label,
           data: new Date().toISOString(),
           itens: snapshot.map((l) => ({
@@ -395,6 +402,7 @@ function VendasPage() {
         });
 
         toast.warning("Sem internet: venda guardada no aparelho e recibo pronto para imprimir.");
+        if (comandaAtiva?.id) queryClient.setQueryData<Awaited<ReturnType<typeof listarComandas>>>(["comandas"], (atual) => (atual ?? []).filter((c) => c.id !== comandaAtiva.id));
       } else if (envio.resultado?.recibo) {
         setRecibo(envio.resultado.recibo);
       }
@@ -402,7 +410,43 @@ function VendasPage() {
     } catch {
       /* erro já sinalizado no onError */
     }
-  }, [carrinho, cobranca, comandaAtiva, destino, gravando, linhasParaBanco, mutacao, total]);
+  }, [carrinho, cobranca, comandaAtiva, destino, gravando, linhasParaBanco, mutacao, total, queryClient]);
+
+  const lancarFiado = async (dados: FiadoEntrada) => {
+    if (!carrinho.length || gravando || comandaAtiva?.somando) return;
+    const linhas = linhasParaBanco(carrinho);
+    const desconto = Math.min(total, cobranca.desconto);
+    const valor = valorFiado(linhas, desconto);
+    const abertura = new Date().toISOString();
+    const tmpId = comandaAtiva?.id ?? novoId();
+    try {
+      const envio = await mutacao.mutateAsync({ input: {
+        ...(comandaAtiva?.id ? { id: comandaAtiva.id } : {}),
+        label: dados.nome, status: "open", fiado: true,
+        fiado_telefone: dados.telefone || null, fiado_observacao: dados.observacao || null,
+        fiado_vencimento: dados.vencimento || null, aberto_em: abertura,
+        discount: desconto, payments: [], items: linhas,
+      }, tmpId });
+      const previa: ReciboDados = envio.resultado?.recibo ?? {
+        id: tmpId, tipo: "fiado", label: dados.nome, data: abertura, dataPedido: abertura,
+        observacao: dados.observacao, vencimento: dados.vencimento,
+        itens: linhas.map((i) => ({ nome: i.product_name, qtd: i.quantity, unitario: i.unit_price, subtotal: cent(i.unit_price * i.quantity) })),
+        bruto: total, desconto, total: valor, pagamentos: [], recebido: null, troco: null,
+      };
+      if (envio.offline) {
+        queryClient.setQueryData<Awaited<ReturnType<typeof listarComandas>>>(["comandas"], (atual) => [
+          ...(atual ?? []).filter((c) => c.id !== tmpId),
+          { id: tmpId, label: dados.nome, total: valor, discount: desconto, opened_at: abertura, fiado: true,
+            fiado_telefone: dados.telefone || null, fiado_observacao: dados.observacao || null, fiado_vencimento: dados.vencimento || null,
+            order_items: linhas.map((i, ix) => ({ id: `${tmpId}-${ix}`, product_id: i.product_id ?? null, product_name: i.product_name, unit_price: i.unit_price, quantity: i.quantity, created_at: abertura, updated_at: abertura })) },
+        ]);
+      }
+      setCarrinho([]); setComandaAtiva(null); setDestino(null); setCobrando(false); setCobranca(cobrancaInicial); setDesfazer(null);
+      if (dados.imprimir) setRecibo(previa);
+      toast[envio.offline ? "warning" : "success"](envio.offline ? "Fiado guardado neste aparelho. Será enviado quando a internet voltar." : "Fiado anotado. Valor a receber, sem entrada no caixa.");
+      buscaRef.current?.focus();
+    } catch { /* Mantém carrinho e formulário quando a gravação falha. */ }
+  };
 
   /* Guardar a venda como comanda em aberto (cliente que paga depois). */
   const guardarComanda = useCallback(
@@ -430,10 +474,11 @@ function VendasPage() {
           });
           if (envio.offline) {
             /* A conta na tela já mostra os itens; o banco recebe quando voltar. */
-            queryClient.setQueryData<ComandaCard[]>(["comandas"], (atual) =>
-              (atual ?? []).map((c) =>
-                c.id === comandaAtiva.id ? { ...c, itens: [...c.itens, ...linhas] } : c,
-              ),
+            queryClient.setQueryData<Awaited<ReturnType<typeof listarComandas>>>(["comandas"], (atual) =>
+              (atual ?? []).map((c) => c.id === comandaAtiva.id ? {
+                ...c, total: valorFiado([...c.order_items.map((i) => ({ unit_price: Number(i.unit_price), quantity: Number(i.quantity) })), ...linhas], Number(c.discount ?? 0)),
+                order_items: [...c.order_items, ...linhas.map((i, ix) => ({ id: `${comandaAtiva.id}-local-${ix}`, product_id: i.product_id ?? null, product_name: i.product_name, unit_price: i.unit_price, quantity: i.quantity, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }))],
+              } : c),
             );
             toast.warning(`Sem internet: somado na conta de ${comandaAtiva.label} no aparelho.`);
           } else {
@@ -453,9 +498,12 @@ function VendasPage() {
             tmpId,
           });
           if (envio.offline) {
-            queryClient.setQueryData<ComandaCard[]>(["comandas"], (atual) => [
+            queryClient.setQueryData<Awaited<ReturnType<typeof listarComandas>>>(["comandas"], (atual) => [
               ...(atual ?? []).filter((c) => c.id !== tmpId),
-              { id: tmpId, label, itens: linhas },
+              { id: tmpId, label, total: valorFiado(linhas), discount: 0, opened_at: new Date().toISOString(), fiado: false,
+                fiado_telefone: null, fiado_observacao: null, fiado_vencimento: null,
+                order_items: linhas.map((i, ix) => ({ id: `${tmpId}-local-${ix}`, product_id: i.product_id ?? null, product_name: i.product_name, unit_price: i.unit_price, quantity: i.quantity, created_at: new Date().toISOString(), updated_at: new Date().toISOString() })),
+              },
             ]);
             toast.warning(`Sem internet: conta de ${label} anotada no aparelho.`);
           } else {
@@ -500,10 +548,10 @@ function VendasPage() {
     }
     /* Somar itens: o que já estava selecionado continua — é justamente o que a
        pessoa quer lançar nessa conta. Nada do que já foi gravado é reescrito. */
-    setComandaAtiva({ id: comanda.id, label: comanda.label, somando: !receber, jaNaConta });
+    setComandaAtiva({ id: comanda.id, label: comanda.label, fiado: comanda.fiado ?? false, desconto: comanda.desconto ?? 0, ...(comanda.opened_at ? { abertura: comanda.opened_at } : {}), somando: !receber, jaNaConta });
     setDestino(null);
     setNomeando(false);
-    setCobranca(cobrancaInicial);
+    setCobranca({ ...cobrancaInicial, desconto: comanda.desconto ?? 0 });
     setCobrando(receber);
     buscaRef.current?.focus();
   }, []);
@@ -994,6 +1042,7 @@ function VendasPage() {
           pendente={gravando}
           onFechar={() => setCobrando(false)}
           onConfirmar={() => void finalizar()}
+          {...(!comandaAtiva?.fiado && !comandaAtiva?.somando ? { onFiado: (dados: FiadoEntrada) => void lancarFiado(dados) } : {})}
         />
       ) : null}
 

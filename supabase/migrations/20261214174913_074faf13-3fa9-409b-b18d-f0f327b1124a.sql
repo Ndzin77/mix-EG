@@ -1,0 +1,2 @@
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS fiado boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS fiado_telefone text, ADD COLUMN IF NOT EXISTS fiado_observacao text, ADD COLUMN IF NOT EXISTS fiado_vencimento date;
+CREATE INDEX IF NOT EXISTS orders_fiado_aberto_idx ON public.orders (tenant_id, opened_at) WHERE fiado = true AND status = 'open';

@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   BadgeCheck,
   BarChart3,
+  BookOpen,
   ChefHat,
   ChevronLeft,
   ChevronRight,
@@ -31,6 +32,7 @@ import type { Secao } from "@/lib/travas";
 
 const nav = [
   { to: "/vendas", label: "Vendas", icon: ShoppingCart, secao: null },
+  { to: "/fiados", label: "Fiados", icon: BookOpen, secao: null },
   { to: "/preparo", label: "Preparo", icon: ChefHat, secao: null, experimental: true },
   { to: "/saidas", label: "Saídas", icon: ReceiptText, secao: "saidas" },
   { to: "/caixa", label: "Caixa", icon: Wallet, secao: "caixa" },
