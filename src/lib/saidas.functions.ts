@@ -1,3 +1,4 @@
+import { lerPaginas } from "./paginacao.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { tenantDoUsuario } from "@/lib/auth-middleware";
@@ -44,12 +45,12 @@ export const listarSaidas = createServerFn({ method: "GET" })
   .inputValidator((input: unknown) => periodoSchema.parse(input ?? {}))
   .handler(async ({ data, context }) => {
     const { inicio, fim } = faixaDaLoja(data.dia ?? data.de, data.dia ?? data.ate, data.offsetMin);
-    const { data: linhas, error } = await context.supabase
+    const { data: linhas, error } = await lerPaginas((de,ate) => context.supabase
       .from("expenses")
       .select("id, description, amount, category, occurred_at, origem")
       .gte("occurred_at", inicio)
       .lt("occurred_at", fim)
-      .order("occurred_at", { ascending: false });
+      .order("occurred_at", { ascending: false }).order("id").range(de,ate));
     if (error) throw new Error(error.message);
     return (linhas ?? []).map((l) => ({
       id: l.id,

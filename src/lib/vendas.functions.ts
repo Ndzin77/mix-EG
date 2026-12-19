@@ -1,3 +1,4 @@
+import { resumoFinanceiroSchema } from "./financeiro";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { tenantDoUsuario } from "@/lib/auth-middleware";
@@ -5,7 +6,7 @@ import { exigirAssinatura } from "@/lib/assinatura-guard";
 import { somarFormas, type ParteBanco, type PedidoBase } from "@/lib/pagamentos";
 import { faixaDaLoja } from "@/lib/relatorios";
 import { resumirPendencias, valorFiado } from "@/lib/fiado";
-import type { ReciboDados } from "@/lib/recibo";
+import { observacaoDoPedido, type ReciboDados } from "@/lib/recibo";
 
 const itemSchema = z.object({
   /** linha que já existe na conta: preserva o estado dela na bancada */
@@ -23,6 +24,7 @@ const pedidoSchema = z.object({
   /** número da operação gerado no aparelho: reenvio não duplica venda */
   client_op_id: z.string().min(6).max(80).optional(),
   label: z.string().min(1).default("Comanda"),
+  observacao: z.string().trim().max(500).nullable().optional(),
   fiado: z.boolean().optional(),
   fiado_telefone: z.string().max(40).nullable().optional(),
   fiado_observacao: z.string().max(500).nullable().optional(),
@@ -47,6 +49,7 @@ export type PedidoInput = z.infer<typeof pedidoSchema>;
 
 const itensSchema = z.object({
   order_id: z.string().uuid(),
+  observacao: z.string().trim().max(500).nullable().optional(),
   client_op_id: z.string().min(6).max(80).optional(),
   items: z.array(itemSchema).min(1, "Adicione ao menos um item"),
 });
@@ -78,7 +81,7 @@ export const listarComandas = createServerFn({ method: "GET" })
     const { data, error } = await context.supabase
       .from("orders")
       .select(
-        "id, label, total, discount, opened_at, fiado, fiado_telefone, fiado_observacao, fiado_vencimento, order_items(id, product_id, product_name, unit_price, quantity, created_at, updated_at)",
+        "id, label, total, discount, opened_at, observacao, fiado, fiado_telefone, fiado_observacao, fiado_vencimento, order_items(id, product_id, product_name, unit_price, quantity, created_at, updated_at)",
       )
 
       .eq("status", "open")
@@ -116,78 +119,18 @@ export const resumoCaixa = createServerFn({ method: "GET" })
     const inicio = new Date(faixa.inicio);
     const fim = new Date(faixa.fim);
 
-    const [pagos, abertos, saidas] = await Promise.all([
-      context.supabase
-        .from("orders")
-        .select("id, total, discount, payment_method, payment_method_2, amount_2")
-        .eq("status", "paid")
-        .gte("closed_at", inicio.toISOString())
-        .lt("closed_at", fim.toISOString()),
-      context.supabase.from("orders").select("total, fiado").eq("status", "open"),
-      context.supabase
-        .from("expenses")
-        .select("amount, category, origem")
-        .gte("occurred_at", inicio.toISOString())
-        .lt("occurred_at", fim.toISOString()),
-    ]);
-    if (pagos.error) throw new Error(pagos.error.message);
-    if (abertos.error) throw new Error(abertos.error.message);
-    if (saidas.error) throw new Error(saidas.error.message);
-
-    const linhasPagas = (pagos.data ?? []) as PedidoBase[];
-    const partes = await partesDe(
-      context.supabase as never,
-      linhasPagas.map((o) => o.id),
-    );
-    const formas = somarFormas(linhasPagas, partes);
-
-    let descontos = 0;
-    for (const o of pagos.data ?? []) {
-      descontos += Number(o.discount ?? 0);
-    }
-    /* "Entrou" sai da mesma soma das formas: os cartões do fechamento
-       precisam fechar exatamente com o total, inclusive em conta dividida. */
-    const entradas = Object.values(formas).reduce((s, v) => s + v, 0);
-
-    const porCategoria: Record<string, number> = {};
-    const porOrigem: Record<string, number> = {};
-    let totalSaidas = 0;
-    /* Só o que saiu da gaveta mexe no dinheiro físico: pagar fornecedor no
-       PIX não muda uma cédula de lugar. */
-    let saidasDinheiro = 0;
-    for (const s of saidas.data ?? []) {
-      const v = Number(s.amount ?? 0);
-      totalSaidas += v;
-      const cat = s.category ?? "Outros";
-      porCategoria[cat] = (porCategoria[cat] ?? 0) + v;
-      const org = (s as { origem?: string | null }).origem ?? "cash";
-      porOrigem[org] = (porOrigem[org] ?? 0) + v;
-      if (org === "cash") saidasDinheiro += v;
-    }
-
-    const pendencias = resumirPendencias(abertos.data ?? []);
-    const arred = (n: number) => Math.round(n * 100) / 100;
-
+    const { data: resumo, error } = await context.supabase.rpc("finance_summary", {
+      p_start: inicio.toISOString(), p_end: fim.toISOString(),
+    });
+    if (error) throw new Error(error.message);
+    const r = resumoFinanceiroSchema.parse(resumo);
     return {
-      dia: inicio.toISOString().slice(0, 10),
-      entradas: arred(entradas),
-      vendas: pagos.data?.length ?? 0,
-      descontos: arred(descontos),
-      formas: {
-        cash: arred(formas.cash ?? 0),
-        pix: arred(formas.pix ?? 0),
-        debit: arred(formas.debit ?? 0),
-        credit: arred(formas.credit ?? 0),
-        other: arred(formas.other ?? 0),
-      },
-      saidas: arred(totalSaidas),
-      saidasPorCategoria: porCategoria,
-      saidasPorOrigem: porOrigem,
-      saidasDinheiro: arred(saidasDinheiro),
-      liquido: arred(entradas - totalSaidas),
-      /** o que deve estar fisicamente na gaveta: vendas em dinheiro − retiradas em dinheiro */
-      gaveta: arred((formas.cash ?? 0) - saidasDinheiro),
-      ...pendencias,
+      dia: faixa.dia, entradas:r.entradas, vendas:r.vendas, descontos:r.descontos,
+      formas:{cash:r.formas.cash??0,pix:r.formas.pix??0,debit:r.formas.debit??0,credit:r.formas.credit??0,other:r.formas.other??0},
+      saidas:r.saidas, saidasPorCategoria:r.saidasPorCategoria, saidasPorOrigem:r.saidasPorOrigem,
+      saidasDinheiro:r.saidasDinheiro, liquido:Math.round((r.entradas-r.saidas)*100)/100,
+      gaveta:Math.round(((r.formas.cash??0)-r.saidasDinheiro)*100)/100,
+      contasAbertas:r.abertas, aberto:r.totalAberto, contasFiadas:r.fiadosAbertos, fiados:r.totalFiadoAberto,
     };
   });
 
@@ -239,16 +182,20 @@ export const salvarPedido = createServerFn({ method: "POST" })
 
     const complemento = partes.slice(1).reduce((s, p) => s + p.amount, 0);
     const fechadoEm = data.fechado_em ?? new Date().toISOString();
+    let observacao = observacaoDoPedido(data.observacao);
+    let observacaoFiado = data.fiado_observacao ?? null;
     let eraFiado = data.fiado ?? false;
     let abertura = data.aberto_em ?? fechadoEm;
     if (data.id) {
       const { data: anterior, error: erroAnterior } = await supabase.from("orders")
-        .select("fiado, opened_at, status").eq("id", data.id).maybeSingle();
+        .select("fiado, opened_at, status, observacao, fiado_observacao").eq("id", data.id).maybeSingle();
       if (erroAnterior) throw new Error(erroAnterior.message);
       if (!anterior) throw new Error("Conta não encontrada.");
       if (anterior.status !== "open") throw new Error("Essa conta já foi fechada. Atualize a lista.");
       eraFiado = data.fiado ?? anterior.fiado;
       abertura = anterior.opened_at;
+      observacao = observacaoDoPedido(data.observacao, anterior.observacao);
+      observacaoFiado = data.fiado_observacao === undefined ? anterior.fiado_observacao : data.fiado_observacao;
     }
     const base = {
       tenant_id: tenant,
@@ -258,6 +205,7 @@ export const salvarPedido = createServerFn({ method: "POST" })
       ...(data.fiado_observacao !== undefined ? { fiado_observacao: data.fiado_observacao } : {}),
       ...(data.fiado_vencimento !== undefined ? { fiado_vencimento: data.fiado_vencimento } : {}),
       label: data.label,
+      observacao,
       status: data.status,
       payment_method: pago ? (partes[0]?.method ?? data.payment_method ?? "cash") : null,
       discount: desconto,
@@ -375,13 +323,14 @@ export const salvarPedido = createServerFn({ method: "POST" })
 
     const emDinheiro = partes.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
     const recebido = data.received ?? null;
-    const recibo: ReciboDados | null = pago || eraFiado
-      ? {
+    const recibo: ReciboDados = {
           id: orderId!,
           label: data.label,
-          tipo: eraFiado ? (pago ? "quitacao" : "fiado") : "venda",
+          tipo: pago ? (eraFiado ? "quitacao" : "venda") : (eraFiado ? "fiado" : "comanda"),
+          ...(pago && data.id ? { vias: "cliente" as const } : {}),
           dataPedido: abertura,
-          observacao: data.fiado_observacao ?? null,
+          observacao: observacaoFiado,
+          observacaoPedido: observacao,
           vencimento: data.fiado_vencimento ?? null,
           data: pago ? fechadoEm : abertura,
           itens: data.items.map((i) => ({
@@ -399,8 +348,7 @@ export const salvarPedido = createServerFn({ method: "POST" })
             recebido !== null && emDinheiro > 0
               ? Math.round(Math.max(0, recebido - emDinheiro) * 100) / 100
               : null,
-        }
-      : null;
+        };
 
     return { id: orderId!, total, recibo, novos: itensNovos };
   });
@@ -414,7 +362,7 @@ export const reciboDaVenda = createServerFn({ method: "GET" })
     const { data: pedido, error } = await supabase
       .from("orders")
       .select(
-        "id, label, total, discount, payment_method, payment_method_2, amount_2, closed_at, opened_at, status, fiado, fiado_observacao, fiado_vencimento",
+        "id, label, total, discount, payment_method, payment_method_2, amount_2, closed_at, opened_at, status, observacao, fiado, fiado_observacao, fiado_vencimento",
       )
       .eq("id", data.id)
       .maybeSingle();
@@ -451,9 +399,11 @@ export const reciboDaVenda = createServerFn({ method: "GET" })
     return {
       id: pedido.id,
       label: pedido.label,
-      tipo: pedido.status === "paid" ? (pedido.fiado ? "quitacao" : "venda") : "fiado",
+      tipo: pedido.status === "paid" ? (pedido.fiado ? "quitacao" : "venda") : (pedido.fiado ? "fiado" : "comanda"),
+      vias: "cliente",
       dataPedido: pedido.opened_at,
       observacao: pedido.fiado_observacao,
+      observacaoPedido: observacaoDoPedido(pedido.observacao),
       vencimento: pedido.fiado_vencimento,
       data: pedido.closed_at ?? pedido.opened_at,
       itens: (itens ?? []).map((i) => ({
@@ -573,7 +523,7 @@ export const adicionarItens = createServerFn({ method: "POST" })
     const bruto = (todos ?? []).reduce((s, i) => s + Number(i.subtotal ?? 0), 0);
     const total = Math.round((bruto - Number(pedido.discount ?? 0)) * 100) / 100;
 
-    const { error } = await supabase.from("orders").update({ total }).eq("id", data.order_id);
+    const { error } = await supabase.from("orders").update({ total, ...(data.observacao !== undefined ? { observacao: observacaoDoPedido(data.observacao) } : {}) }).eq("id", data.order_id);
     if (error) throw new Error(error.message);
     return { id: data.order_id, total };
   });

@@ -8,6 +8,7 @@ import {
   Minus,
   Pencil,
   Plus,
+  Printer,
   Trash2,
   WifiOff,
   X,
@@ -48,10 +49,12 @@ export function ModalConta({
   conta,
   onFechar,
   onAbrir,
+  onImprimir,
 }: {
   conta: ComandaCard;
   onFechar: () => void;
   onAbrir: (c: ComandaCard, receber: boolean) => void;
+  onImprimir: (c: ComandaCard) => void;
 }) {
   const queryClient = useQueryClient();
   const confirmar = useConfirmar();
@@ -230,7 +233,7 @@ export function ModalConta({
       onFechar={() => void fecharComResumo()}
       largo
       rodape={
-        <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
+        <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
           <button
             onClick={() => {
               onAbrir(conta, true);
@@ -248,6 +251,17 @@ export function ModalConta({
             className="press rounded-xl bg-secondary px-4 py-3 text-sm font-black uppercase tracking-wide transition-colors hover:bg-primary-soft"
           >
             + Itens
+          </button>
+          <button
+            type="button"
+            onClick={() => onImprimir(conta)}
+            disabled={pendente || editando !== null}
+            aria-label={`Imprimir ${conta.fiado ? "prévia" : "comanda"} de ${conta.label}`}
+            title="Abrir impressão sem registrar pagamento"
+            className="press flex min-h-12 items-center justify-center gap-2 px-4 rounded-xl bg-secondary text-foreground transition-colors hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+          >
+            <Printer className="size-5 shrink-0" />
+            <span className="text-sm font-bold">{conta.fiado ? "Prévia" : "Cozinha"}</span>
           </button>
           <button
             onClick={async () => {

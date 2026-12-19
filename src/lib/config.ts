@@ -118,6 +118,12 @@ export function normalizarMarca(bruto: unknown): MarcaConfig {
 
 /** Tudo que a loja pode ligar, desligar ou escrever no papel do recibo. */
 export type ReciboConfig = {
+  vias?: "duas" | "cliente" | "cozinha";
+  comandaVias?: "duas" | "cliente" | "cozinha";
+  cozinhaFonte?: "pequena" | "normal" | "grande";
+  cozinhaDestaqueOpcoes?: boolean;
+  cozinhaDataHora?: boolean;
+  cozinhaOperador?: boolean;
   largura: "58mm" | "80mm" | "a4";
   fonte: "pequena" | "normal" | "grande";
   mostrarLogo: boolean;
@@ -145,6 +151,12 @@ export type ReciboConfig = {
 };
 
 export const reciboPadrao: ReciboConfig = {
+  vias: "duas",
+  comandaVias: "cozinha",
+  cozinhaFonte: "normal",
+  cozinhaDestaqueOpcoes: true,
+  cozinhaDataHora: true,
+  cozinhaOperador: false,
   largura: "80mm",
   fonte: "normal",
   mostrarLogo: true,

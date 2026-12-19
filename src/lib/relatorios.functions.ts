@@ -1,5 +1,7 @@
+import { lerPaginas, lerPorIds } from "./paginacao.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { resumoFinanceiroSchema, serieFinanceira, horariosDePico } from "./financeiro";
 import { exigirAssinatura } from "@/lib/assinatura-guard";
 import { somarFormas, type FormaBanco } from "@/lib/pagamentos";
 import { arred, diaIso, eixo, faixas, naLoja, rotuloForma, type Faixa } from "@/lib/relatorios";
@@ -53,158 +55,36 @@ export const resumoPeriodo = createServerFn({ method: "GET" })
     const intervalo = { de: data.de, ate: data.ate };
     const { atual, anterior } = faixas(intervalo, data.offsetMin);
 
-    const pedidosDe = (f: Faixa) =>
-      supabase
-        .from("orders")
-        .select("id, total, discount, payment_method, payment_method_2, amount_2, closed_at")
-        .eq("status", "paid")
-        .gte("closed_at", f.inicio.toISOString())
-        .lt("closed_at", f.fim.toISOString());
-
-    const saidasDe = (f: Faixa) =>
-      supabase
-        .from("expenses")
-        .select("amount, category, occurred_at")
-        .gte("occurred_at", f.inicio.toISOString())
-        .lt("occurred_at", f.fim.toISOString());
-
-    const [pagos, saidas, pagosAnt, saidasAnt] = await Promise.all([
-      pedidosDe(atual),
-      saidasDe(atual),
-      pedidosDe(anterior),
-      saidasDe(anterior),
+    const [agora, antes] = await Promise.all([
+      supabase.rpc("finance_summary", { p_start: atual.inicio.toISOString(), p_end: atual.fim.toISOString() }),
+      supabase.rpc("finance_summary", { p_start: anterior.inicio.toISOString(), p_end: anterior.fim.toISOString() }),
     ]);
-    for (const r of [pagos, saidas, pagosAnt, saidasAnt]) {
-      if (r.error) throw new Error(r.error.message);
-    }
-
-    const linhasPagas = pagos.data ?? [];
-    const ids = linhasPagas.map((o) => o.id);
-    let itens: { nome: string; qtd: number; valor: number }[] = [];
-    const escolhasMapa = new Map<string, Map<string, number>>();
-    if (ids.length) {
-      const { data: dadosItens, error } = await supabase
-        .from("order_items")
-        .select("product_name, quantity, subtotal, products(name)")
-        .in("order_id", ids);
-      if (error) throw new Error(error.message);
-      itens = (dadosItens ?? []).map((i) => ({
-        nome: nomeBase(i as never),
-        qtd: Number(i.quantity ?? 0),
-        valor: Number(i.subtotal ?? 0),
-      }));
-      for (const i of dadosItens ?? []) {
-        const qtd = Number(i.quantity ?? 0);
-        for (const { grupo, opcao } of lerEscolhas(i.product_name)) {
-          const g = escolhasMapa.get(grupo) ?? new Map<string, number>();
-          g.set(opcao, (g.get(opcao) ?? 0) + qtd);
-          escolhasMapa.set(grupo, g);
-        }
-      }
-    }
-    const escolhas = [...escolhasMapa.entries()]
-      .map(([grupo, m]) => ({
-        grupo,
-        itens: [...m.entries()]
-          .map(([nome, qtd]) => ({ nome, qtd: arred(qtd) }))
-          .sort((a, b) => b.qtd - a.qtd)
-          .slice(0, 10),
-      }))
-      .sort((a, b) => (a.grupo === "Sabores" ? -1 : b.grupo === "Sabores" ? 1 : a.grupo.localeCompare(b.grupo)));
-
-    const { rotulos, indice } = eixo(intervalo, data.offsetMin);
-    const serie = rotulos.map((rotulo) => ({ rotulo, entrada: 0, saida: 0 }));
-
-    let partes: { order_id: string; method: string; amount: number }[] = [];
-    if (ids.length) {
-      const { data: pags, error } = await supabase
-        .from("order_payments")
-        .select("order_id, method, amount")
-        .in("order_id", ids);
-      if (error) throw new Error(error.message);
-      partes = (pags ?? []).map((p) => ({
-        order_id: p.order_id,
-        method: p.method,
-        amount: Number(p.amount ?? 0),
-      }));
-    }
-    const formas = somarFormas(linhasPagas as never, partes as never);
-
-    let entradas = 0;
-    let descontos = 0;
-    for (const o of linhasPagas) {
-      const total = Number(o.total ?? 0);
-      entradas += total;
-      descontos += Number(o.discount ?? 0);
-      if (o.closed_at) {
-        const alvo = serie[indice(new Date(o.closed_at))];
-        if (alvo) alvo.entrada += total;
-      }
-    }
-
-    const porCategoria: Record<string, number> = {};
-    let totalSaidas = 0;
-    for (const s of saidas.data ?? []) {
-      const v = Number(s.amount ?? 0);
-      totalSaidas += v;
-      const cat = s.category ?? "Outros";
-      porCategoria[cat] = (porCategoria[cat] ?? 0) + v;
-      if (s.occurred_at) {
-        const alvo = serie[indice(new Date(s.occurred_at))];
-        if (alvo) alvo.saida += v;
-      }
-    }
-
+    if (agora.error) throw new Error(agora.error.message);
+    if (antes.error) throw new Error(antes.error.message);
+    const r = resumoFinanceiroSchema.parse(agora.data);
+    const ant = resumoFinanceiroSchema.parse(antes.data);
     const mapa = new Map<string, { nome: string; qtd: number; valor: number }>();
-    for (const i of itens) {
-      const acc = mapa.get(i.nome) ?? { nome: i.nome, qtd: 0, valor: 0 };
-      acc.qtd += i.qtd;
-      acc.valor += i.valor;
-      mapa.set(i.nome, acc);
+    const escolhasMapa = new Map<string, Map<string, number>>();
+    for (const i of r.items) {
+      const acc = mapa.get(i.name) ?? { nome: i.name, qtd: 0, valor: 0 };
+      acc.qtd += i.quantity; acc.valor += Math.round(i.subtotal * 100); mapa.set(i.name, acc);
+      for (const { grupo, opcao } of lerEscolhas(i.product_name)) {
+        const g = escolhasMapa.get(grupo) ?? new Map<string, number>();
+        g.set(opcao, (g.get(opcao) ?? 0) + i.quantity); escolhasMapa.set(grupo, g);
+      }
     }
-    const top = [...mapa.values()]
-      .map((p) => ({ nome: p.nome, qtd: arred(p.qtd), valor: arred(p.valor) }))
-      .sort((a, b) => b.qtd - a.qtd || b.valor - a.valor)
-      .slice(0, 8);
-
-    const entradasAnt = (pagosAnt.data ?? []).reduce((s, o) => s + Number(o.total ?? 0), 0);
-    const saidasAntTotal = (saidasAnt.data ?? []).reduce((s, e) => s + Number(e.amount ?? 0), 0);
-    const vendas = linhasPagas.length;
-
+    const escolhas = [...escolhasMapa].map(([grupo,m]) => ({ grupo, itens: [...m].map(([nome,qtd]) => ({nome,qtd:arred(qtd)})).sort((a,b)=>b.qtd-a.qtd).slice(0,10) }));
     return {
-      de: atual.inicio.toISOString(),
-      ate: atual.fim.toISOString(),
-      entradas: arred(entradas),
-      saidas: arred(totalSaidas),
-      resultado: arred(entradas - totalSaidas),
-      descontos: arred(descontos),
-      vendas,
-      ticket: vendas ? arred(entradas / vendas) : 0,
-      itensVendidos: arred(itens.reduce((s, i) => s + i.qtd, 0)),
-      serie: serie.map((s) => ({
-        rotulo: s.rotulo,
-        entrada: arred(s.entrada),
-        saida: arred(s.saida),
-      })),
-      formas: {
-        cash: arred(formas.cash ?? 0),
-        pix: arred(formas.pix ?? 0),
-        debit: arred(formas.debit ?? 0),
-        credit: arred(formas.credit ?? 0),
-        other: arred(formas.other ?? 0),
-      },
-      top,
-      escolhas,
-      saidasPorCategoria: Object.fromEntries(
-        Object.entries(porCategoria)
-          .map(([k, v]) => [k, arred(v)] as const)
-          .sort((a, b) => b[1] - a[1]),
-      ) as Record<string, number>,
-      anterior: {
-        entradas: arred(entradasAnt),
-        saidas: arred(saidasAntTotal),
-        resultado: arred(entradasAnt - saidasAntTotal),
-      },
+      de: atual.inicio.toISOString(), ate: atual.fim.toISOString(), entradas: r.entradas,
+      saidas: r.saidas, resultado: arred(r.entradas-r.saidas), descontos:r.descontos,
+      vendas:r.vendas, ticket:r.vendas ? arred(r.entradas/r.vendas):0,
+      itensVendidos:arred(r.items.reduce((n,i)=>n+i.quantity,0)),
+      serie:serieFinanceira(r,intervalo,data.offsetMin),
+      formas:{cash:r.formas.cash??0,pix:r.formas.pix??0,debit:r.formas.debit??0,credit:r.formas.credit??0,other:r.formas.other??0},
+      top:[...mapa.values()].map(i=>({...i,qtd:arred(i.qtd),valor:i.valor/100})).sort((a,b)=>b.qtd-a.qtd||b.valor-a.valor).slice(0,8),
+      escolhas, saidasPorCategoria:r.saidasPorCategoria,
+      horarios:horariosDePico(r,data.offsetMin),
+      anterior:{entradas:ant.entradas,saidas:ant.saidas,resultado:arred(ant.entradas-ant.saidas)},
     };
   });
 
@@ -219,13 +99,13 @@ export const vendasDoPeriodo = createServerFn({ method: "GET" })
     const { supabase } = context;
     const { atual } = faixas({ de: data.de, ate: data.ate }, data.offsetMin);
 
-    const { data: pedidos, error } = await supabase
+    const { data: pedidos, error } = await lerPaginas((de,ate) => supabase
       .from("orders")
       .select("id, label, total, discount, payment_method, payment_method_2, amount_2, closed_at")
       .eq("status", "paid")
       .gte("closed_at", atual.inicio.toISOString())
       .lt("closed_at", atual.fim.toISOString())
-      .order("closed_at", { ascending: true });
+      .order("closed_at", { ascending: true }).order("id").range(de,ate));
     if (error) throw new Error(error.message);
 
     const linhas = pedidos ?? [];
@@ -233,13 +113,13 @@ export const vendasDoPeriodo = createServerFn({ method: "GET" })
 
     const [itensRes, partesRes] = await Promise.all([
       ids.length
-        ? supabase
+        ? lerPorIds(ids,(lote,de,ate) => supabase
             .from("order_items")
             .select("order_id, product_name, quantity")
-            .in("order_id", ids)
+            .in("order_id", lote).order("id").range(de,ate))
         : Promise.resolve({ data: [], error: null }),
       ids.length
-        ? supabase.from("order_payments").select("order_id, method, amount").in("order_id", ids)
+        ? lerPorIds(ids,(lote,de,ate) => supabase.from("order_payments").select("order_id, method, amount").in("order_id", lote).order("id").range(de,ate))
         : Promise.resolve({ data: [], error: null }),
     ]);
     if (itensRes.error) throw new Error(itensRes.error.message);
@@ -298,19 +178,19 @@ export const fechamentoDiario = createServerFn({ method: "GET" })
     const diaDe = (iso: string) => diaIso(naLoja(iso, off));
 
     const [pedidosRes, saidasRes] = await Promise.all([
-      supabase
+      lerPaginas((de,ate) => supabase
         .from("orders")
         .select("id, total, payment_method, payment_method_2, amount_2, closed_at")
         .eq("status", "paid")
         .gte("closed_at", atual.inicio.toISOString())
         .lt("closed_at", atual.fim.toISOString())
-        .order("closed_at", { ascending: true }),
-      supabase
+        .order("closed_at", { ascending: true }).order("id").range(de,ate)),
+      lerPaginas((de,ate) => supabase
         .from("expenses")
         .select("description, category, amount, occurred_at, origem")
         .gte("occurred_at", atual.inicio.toISOString())
         .lt("occurred_at", atual.fim.toISOString())
-        .order("occurred_at", { ascending: true }),
+        .order("occurred_at", { ascending: true }).order("id").range(de,ate)),
     ]);
     if (pedidosRes.error) throw new Error(pedidosRes.error.message);
     if (saidasRes.error) throw new Error(saidasRes.error.message);
@@ -319,10 +199,10 @@ export const fechamentoDiario = createServerFn({ method: "GET" })
     const ids = pedidos.map((o) => o.id);
     let itens: { order_id: string; product_name: string; quantity: number; subtotal: number }[] = [];
     if (ids.length) {
-      const { data: linhas, error } = await supabase
+      const { data: linhas, error } = await lerPorIds(ids,(lote,de,ate) => supabase
         .from("order_items")
         .select("order_id, product_name, quantity, subtotal, products(name)")
-        .in("order_id", ids);
+        .in("order_id", lote).order("id").range(de,ate));
       if (error) throw new Error(error.message);
       itens = (linhas ?? []).map((i) => ({
         order_id: i.order_id,
@@ -335,10 +215,10 @@ export const fechamentoDiario = createServerFn({ method: "GET" })
     /* O contador precisa saber quanto entrou em cada forma — por dia. */
     let partes: { order_id: string; method: FormaBanco; amount: number }[] = [];
     if (ids.length) {
-      const { data: pagos, error } = await supabase
+      const { data: pagos, error } = await lerPorIds(ids,(lote,de,ate) => supabase
         .from("order_payments")
         .select("order_id, method, amount")
-        .in("order_id", ids);
+        .in("order_id", lote).order("id").range(de,ate));
       if (error) throw new Error(error.message);
       partes = (pagos ?? []) as never;
     }
@@ -451,19 +331,19 @@ export const movimentoDetalhado = createServerFn({ method: "GET" })
     const { atual } = faixas({ de: data.de, ate: data.ate }, data.offsetMin);
 
     const [pedidosRes, saidasRes] = await Promise.all([
-      supabase
+      lerPaginas((de,ate) => supabase
         .from("orders")
         .select("id, label, total, discount, payment_method, payment_method_2, amount_2, closed_at")
         .eq("status", "paid")
         .gte("closed_at", atual.inicio.toISOString())
         .lt("closed_at", atual.fim.toISOString())
-        .order("closed_at", { ascending: true }),
-      supabase
+        .order("closed_at", { ascending: true }).order("id").range(de,ate)),
+      lerPaginas((de,ate) => supabase
         .from("expenses")
         .select("description, category, amount, occurred_at, origem")
         .gte("occurred_at", atual.inicio.toISOString())
         .lt("occurred_at", atual.fim.toISOString())
-        .order("occurred_at", { ascending: true }),
+        .order("occurred_at", { ascending: true }).order("id").range(de,ate)),
     ]);
     if (pedidosRes.error) throw new Error(pedidosRes.error.message);
     if (saidasRes.error) throw new Error(saidasRes.error.message);
@@ -473,13 +353,13 @@ export const movimentoDetalhado = createServerFn({ method: "GET" })
 
     const [itensRes, partesRes] = await Promise.all([
       ids.length
-        ? supabase
+        ? lerPorIds(ids,(lote,de,ate) => supabase
             .from("order_items")
             .select("order_id, product_name, quantity, unit_price, subtotal")
-            .in("order_id", ids)
+            .in("order_id", lote).order("id").range(de,ate))
         : Promise.resolve({ data: [], error: null }),
       ids.length
-        ? supabase.from("order_payments").select("order_id, method, amount").in("order_id", ids)
+        ? lerPorIds(ids,(lote,de,ate) => supabase.from("order_payments").select("order_id, method, amount").in("order_id", lote).order("id").range(de,ate))
         : Promise.resolve({ data: [], error: null }),
     ]);
     if (itensRes.error) throw new Error(itensRes.error.message);

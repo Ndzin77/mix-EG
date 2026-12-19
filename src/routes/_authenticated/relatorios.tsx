@@ -82,7 +82,7 @@ function RelatoriosPage() {
   const offsetMin = new Date().getTimezoneOffset();
 
   const resumoQuery = useQuery({
-    queryKey: ["relatorios", periodo.de, periodo.ate],
+    queryKey: ["relatorios", periodo.de, periodo.ate, offsetMin],
     queryFn: () => buscar({ data: { ...periodo, offsetMin } }),
   });
 

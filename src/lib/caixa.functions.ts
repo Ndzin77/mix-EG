@@ -1,5 +1,7 @@
+import { lerPaginas } from "./paginacao.server";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { contadoSchema } from "./financeiro";
 import { exigirAssinatura } from "@/lib/assinatura-guard";
 import { tenantDoUsuario } from "@/lib/auth-middleware";
 import { arred, faixaDaLoja } from "@/lib/relatorios";
@@ -26,12 +28,12 @@ export const listarAjustesGaveta = createServerFn({ method: "GET" })
   .inputValidator((input: unknown) => periodo.parse(input ?? {}))
   .handler(async ({ data, context }) => {
     const { inicio, fim } = faixaDaLoja(data.de, data.ate, data.offsetMin);
-    const { data: linhas, error } = await context.supabase
+    const { data: linhas, error } = await lerPaginas((de,ate) => context.supabase
       .from("cash_moves")
       .select("id, kind, amount, note, occurred_at")
       .gte("occurred_at", inicio)
       .lt("occurred_at", fim)
-      .order("occurred_at", { ascending: false });
+      .order("occurred_at", { ascending: false }).order("id").range(de,ate));
     if (error) throw new Error(error.message);
     return (linhas ?? []).map((l) => ({
       id: l.id as string,
@@ -52,44 +54,9 @@ export const saldoGavetaAnterior = createServerFn({ method: "GET" })
     const { inicio } = faixaDaLoja(data.de, data.ate, data.offsetMin);
     const { supabase } = context;
 
-    const [pagos, saidas, moves] = await Promise.all([
-      supabase
-        .from("orders")
-        .select("id, total, payment_method, payment_method_2, amount_2")
-        .eq("status", "paid")
-        .lt("closed_at", inicio),
-      supabase.from("expenses").select("amount, origem").lt("occurred_at", inicio),
-      supabase.from("cash_moves").select("kind, amount").lt("occurred_at", inicio),
-    ]);
-    if (pagos.error) throw new Error(pagos.error.message);
-    if (saidas.error) throw new Error(saidas.error.message);
-    if (moves.error) throw new Error(moves.error.message);
-
-    const pedidos = (pagos.data ?? []) as PedidoBase[];
-    let partes: ParteBanco[] = [];
-    if (pedidos.length) {
-      const { data: linhas, error } = await supabase
-        .from("order_payments")
-        .select("order_id, method, amount")
-        .in(
-          "order_id",
-          pedidos.map((o) => o.id),
-        );
-      if (error) throw new Error(error.message);
-      partes = (linhas ?? []) as never;
-    }
-    const entrouEmDinheiro = somarFormas(pedidos, partes).cash ?? 0;
-
-    const saiuEmDinheiro = (saidas.data ?? [])
-      .filter((s) => ((s as { origem?: string | null }).origem ?? "cash") === "cash")
-      .reduce((t, s) => t + Number(s.amount ?? 0), 0);
-
-    const ajustes = (moves.data ?? []).reduce(
-      (t, m) => t + (m.kind === "saida" ? -1 : 1) * Number(m.amount ?? 0),
-      0,
-    );
-
-    return { saldo: arred(entrouEmDinheiro - saiuEmDinheiro + ajustes) };
+    const { data: saldo, error } = await supabase.rpc("cash_balance", { p_before: inicio });
+    if (error) throw new Error(error.message);
+    return { saldo: arred(Number(saldo)) };
   });
 
 /** Lança dinheiro que entrou na gaveta (troco inicial, aporte) ou que saiu
@@ -128,4 +95,33 @@ export const excluirAjusteGaveta = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     if (!apagadas?.length) throw new Error("Não foi possível desfazer esse lançamento.");
     return { ok: true };
+  });
+
+/** O servidor calcula o esperado; o cliente informa somente a contagem. */
+export const registrarFechamento = createServerFn({ method: "POST" })
+  .middleware([exigirAssinatura])
+  .inputValidator((input: unknown) => periodo.extend({ de:dia, ate:dia, contado:contadoSchema, nota:z.string().trim().max(500).default(""), operacao:z.string().uuid() }).parse(input))
+  .handler(async ({data,context}) => {
+    const tenant = await tenantDoUsuario(context);
+    const {inicio,fim} = faixaDaLoja(data.de,data.ate,data.offsetMin);
+    const existente = await context.supabase.from("cash_closings").select("*").eq("client_op_id",data.operacao).maybeSingle();
+    if (existente.error) throw new Error(existente.error.message);
+    if (existente.data) return existente.data;
+    const resultado = await context.supabase.from("cash_closings").insert({ tenant_id:tenant, created_by:context.userId, period_start:inicio,period_end:fim,cutoff_at:fim,counted:data.contado,expected:0,difference:0,note:data.nota||null,client_op_id:data.operacao }).select("*").single();
+    if (resultado.error?.code === "23505") {
+      const repetido = await context.supabase.from("cash_closings").select("*").eq("client_op_id",data.operacao).single();
+      if (repetido.error) throw new Error(repetido.error.message);
+      return repetido.data;
+    }
+    if (resultado.error) throw new Error(resultado.error.message);
+    return resultado.data;
+  });
+export const listarFechamentos = createServerFn({method:"GET"})
+  .middleware([exigirAssinatura])
+  .inputValidator((input:unknown)=>periodo.parse(input??{}))
+  .handler(async ({data,context})=> {
+    const {inicio,fim} = faixaDaLoja(data.de,data.ate,data.offsetMin);
+    const r = await context.supabase.from("cash_closings").select("*").gte("period_start",inicio).lt("period_start",fim).order("created_at",{ascending:false}).limit(20);
+    if(r.error) throw new Error(r.error.message);
+    return r.data??[];
   });

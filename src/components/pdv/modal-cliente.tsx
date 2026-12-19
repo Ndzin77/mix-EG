@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { nomesClientes } from "@/lib/vendas.functions";
 
 import { norm } from "./comum";
+import { CampoObservacao } from "./campo-observacao";
 
 /** Pop-up de destino da conta: um toque (ou uma tecla) resolve o nome. */
 export function ModalCliente({
@@ -16,6 +17,8 @@ export function ModalCliente({
   pendente,
   onFechar,
   onConfirmar,
+  observacao = "",
+  setObservacao,
 }: {
   total: number;
   nome: string;
@@ -23,6 +26,8 @@ export function ModalCliente({
   pendente: boolean;
   onFechar: () => void;
   onConfirmar: (nome: string) => void;
+  observacao?: string;
+  setObservacao?: (valor: string) => void;
 }) {
   const [config] = useConfig();
   const atalhos = useMemo(() => [...rotulosMesa(config), ...config.destinos], [config]);
@@ -88,6 +93,7 @@ export function ModalCliente({
           <h2 className="font-display text-3xl leading-tight tracking-wide">
             De quem é essa conta?
           </h2>
+          {setObservacao ? <div className="mt-4"><CampoObservacao valor={observacao} onChange={setObservacao} disabled={pendente} /></div> : null}
 
           {atalhos.length > 0 ? (
             <div className="mt-4 grid grid-cols-4 gap-2">

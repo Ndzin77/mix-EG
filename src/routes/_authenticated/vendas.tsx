@@ -20,6 +20,7 @@ import { MarcaDagua, ModoVitrine, TotemMarca } from "@/components/pdv/faixa-marc
 import { AppShell } from "@/components/app-shell";
 import { CampoQtd } from "@/components/pdv/campo-qtd";
 import { GradeProdutos } from "@/components/pdv/grade-produtos";
+import { CampoObservacao } from "@/components/pdv/campo-observacao";
 import { ModalCliente } from "@/components/pdv/modal-cliente";
 import { ModalCobranca } from "@/components/pdv/modal-cobranca";
 import { valorFiado, type FiadoEntrada } from "@/lib/fiado";
@@ -142,6 +143,7 @@ function VendasPage() {
   const urlDe = useImagens(catalogo.map((p) => p.foto));
 
   const [carrinho, setCarrinho] = useState<Linha[]>([]);
+  const [observacao, setObservacao] = useState("");
   const [comandaAtiva, setComandaAtiva] = useState<{
     id: string;
     label: string;
@@ -229,7 +231,7 @@ function VendasPage() {
   });
 
   const mutacaoItens = useMutation({
-    mutationFn: (input: { order_id: string; items: PedidoInput["items"] }) =>
+    mutationFn: (input: { order_id: string; observacao?: string | null; items: PedidoInput["items"] }) =>
       enviar<{ id: string }>(
         "itens",
         input as unknown as Record<string, unknown>,
@@ -361,6 +363,7 @@ function VendasPage() {
         input: {
           ...(comandaAtiva?.id ? { id: comandaAtiva.id } : {}),
           label,
+          observacao: observacao.trim() || null,
           status: "paid",
           fechado_em: new Date().toISOString(),
           payment_method: partes[0]!.forma,
@@ -372,6 +375,7 @@ function VendasPage() {
       });
       const snapshot = carrinho;
       setCarrinho([]);
+      setObservacao("");
       setComandaAtiva(null);
       setDestino(null);
       setNomeando(false);
@@ -383,12 +387,14 @@ function VendasPage() {
         /* Sem internet o recibo sai igual, montado com o que está na tela. */
         setRecibo({
           id: envio.opId,
+          observacaoPedido: observacao.trim() || null,
           tipo: comandaAtiva?.fiado ? "quitacao" : "venda",
+          ...(comandaAtiva?.id ? { vias: "cliente" as const } : {}),
           ...(comandaAtiva?.abertura ? { dataPedido: comandaAtiva.abertura } : {}),
           label,
           data: new Date().toISOString(),
           itens: snapshot.map((l) => ({
-            nome: l.nome,
+            nome: l.rotulo ?? l.nome,
             qtd: l.qtd,
             unitario: l.preco,
             subtotal: Math.round(l.preco * l.qtd * 100) / 100,
@@ -410,7 +416,7 @@ function VendasPage() {
     } catch {
       /* erro já sinalizado no onError */
     }
-  }, [carrinho, cobranca, comandaAtiva, destino, gravando, linhasParaBanco, mutacao, total, queryClient]);
+  }, [carrinho, cobranca, comandaAtiva, destino, gravando, linhasParaBanco, mutacao, total, queryClient, observacao]);
 
   const lancarFiado = async (dados: FiadoEntrada) => {
     if (!carrinho.length || gravando || comandaAtiva?.somando) return;
@@ -422,14 +428,14 @@ function VendasPage() {
     try {
       const envio = await mutacao.mutateAsync({ input: {
         ...(comandaAtiva?.id ? { id: comandaAtiva.id } : {}),
-        label: dados.nome, status: "open", fiado: true,
+        label: dados.nome, status: "open", fiado: true, observacao: observacao.trim() || null,
         fiado_telefone: dados.telefone || null, fiado_observacao: dados.observacao || null,
         fiado_vencimento: dados.vencimento || null, aberto_em: abertura,
         discount: desconto, payments: [], items: linhas,
       }, tmpId });
       const previa: ReciboDados = envio.resultado?.recibo ?? {
         id: tmpId, tipo: "fiado", label: dados.nome, data: abertura, dataPedido: abertura,
-        observacao: dados.observacao, vencimento: dados.vencimento,
+        observacao: dados.observacao, observacaoPedido: observacao.trim() || null, vencimento: dados.vencimento,
         itens: linhas.map((i) => ({ nome: i.product_name, qtd: i.quantity, unitario: i.unit_price, subtotal: cent(i.unit_price * i.quantity) })),
         bruto: total, desconto, total: valor, pagamentos: [], recebido: null, troco: null,
       };
@@ -437,11 +443,12 @@ function VendasPage() {
         queryClient.setQueryData<Awaited<ReturnType<typeof listarComandas>>>(["comandas"], (atual) => [
           ...(atual ?? []).filter((c) => c.id !== tmpId),
           { id: tmpId, label: dados.nome, total: valor, discount: desconto, opened_at: abertura, fiado: true,
-            fiado_telefone: dados.telefone || null, fiado_observacao: dados.observacao || null, fiado_vencimento: dados.vencimento || null,
+            observacao: observacao.trim() || null, fiado_telefone: dados.telefone || null, fiado_observacao: dados.observacao || null, fiado_vencimento: dados.vencimento || null,
             order_items: linhas.map((i, ix) => ({ id: `${tmpId}-${ix}`, product_id: i.product_id ?? null, product_name: i.product_name, unit_price: i.unit_price, quantity: i.quantity, created_at: abertura, updated_at: abertura })) },
         ]);
       }
-      setCarrinho([]); setComandaAtiva(null); setDestino(null); setCobrando(false); setCobranca(cobrancaInicial); setDesfazer(null);
+      setCarrinho([]);
+      setObservacao(""); setComandaAtiva(null); setDestino(null); setCobrando(false); setCobranca(cobrancaInicial); setDesfazer(null);
       if (dados.imprimir) setRecibo(previa);
       toast[envio.offline ? "warning" : "success"](envio.offline ? "Fiado guardado neste aparelho. Será enviado quando a internet voltar." : "Fiado anotado. Valor a receber, sem entrada no caixa.");
       buscaRef.current?.focus();
@@ -458,7 +465,9 @@ function VendasPage() {
          por baixo. Se falhar, os itens voltam para a tela. */
       const snapshot = carrinho;
       const contaAnterior = comandaAtiva;
+      const observacaoAnterior = observacao;
       setCarrinho([]);
+      setObservacao("");
       setComandaAtiva(null);
       setDestino(null);
       setCobranca(cobrancaInicial);
@@ -470,13 +479,14 @@ function VendasPage() {
         if (comandaAtiva?.somando) {
           const envio = await mutacaoItens.mutateAsync({
             order_id: comandaAtiva.id,
+            observacao: observacao.trim() || null,
             items: linhas,
           });
           if (envio.offline) {
             /* A conta na tela já mostra os itens; o banco recebe quando voltar. */
             queryClient.setQueryData<Awaited<ReturnType<typeof listarComandas>>>(["comandas"], (atual) =>
               (atual ?? []).map((c) => c.id === comandaAtiva.id ? {
-                ...c, total: valorFiado([...c.order_items.map((i) => ({ unit_price: Number(i.unit_price), quantity: Number(i.quantity) })), ...linhas], Number(c.discount ?? 0)),
+                ...c, observacao: observacao.trim() || null, total: valorFiado([...c.order_items.map((i) => ({ unit_price: Number(i.unit_price), quantity: Number(i.quantity) })), ...linhas], Number(c.discount ?? 0)),
                 order_items: [...c.order_items, ...linhas.map((i, ix) => ({ id: `${comandaAtiva.id}-local-${ix}`, product_id: i.product_id ?? null, product_name: i.product_name, unit_price: i.unit_price, quantity: i.quantity, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }))],
               } : c),
             );
@@ -486,11 +496,14 @@ function VendasPage() {
           }
         } else {
           const tmpId = comandaAtiva?.id ?? novoId();
+          const abertura = comandaAtiva?.abertura ?? new Date().toISOString();
           const envio = await mutacao.mutateAsync({
             input: {
               ...(comandaAtiva?.id ? { id: comandaAtiva.id } : {}),
               label,
+              observacao: observacao.trim() || null,
               status: "open",
+              aberto_em: abertura,
               discount: 0,
               payments: [],
               items: linhas,
@@ -501,7 +514,7 @@ function VendasPage() {
             queryClient.setQueryData<Awaited<ReturnType<typeof listarComandas>>>(["comandas"], (atual) => [
               ...(atual ?? []).filter((c) => c.id !== tmpId),
               { id: tmpId, label, total: valorFiado(linhas), discount: 0, opened_at: new Date().toISOString(), fiado: false,
-                fiado_telefone: null, fiado_observacao: null, fiado_vencimento: null,
+                observacao: observacao.trim() || null, fiado_telefone: null, fiado_observacao: null, fiado_vencimento: null,
                 order_items: linhas.map((i, ix) => ({ id: `${tmpId}-local-${ix}`, product_id: i.product_id ?? null, product_name: i.product_name, unit_price: i.unit_price, quantity: i.quantity, created_at: new Date().toISOString(), updated_at: new Date().toISOString() })),
               },
             ]);
@@ -509,14 +522,29 @@ function VendasPage() {
           } else {
             toast.success(`Anotado na conta de ${label}`);
           }
+          setRecibo(envio.resultado?.recibo ?? {
+            id: tmpId, tipo: "comanda", label, observacaoPedido: observacao.trim() || null, data: abertura, dataPedido: abertura,
+            itens: linhas.map((i) => ({ nome: i.product_name, qtd: i.quantity, unitario: i.unit_price, subtotal: cent(i.unit_price * i.quantity) })),
+            bruto: valorFiado(linhas), desconto: 0, total: valorFiado(linhas), pagamentos: [], recebido: null, troco: null,
+          });
+        }
+        if (contaAnterior?.somando) {
+          const data = new Date().toISOString();
+          setRecibo({
+            id: contaAnterior.id, tipo: "comanda", observacaoPedido: observacao.trim() || null, incremental: true, label: contaAnterior.label,
+            data, dataPedido: data,
+            itens: linhas.map((i) => ({ nome: i.product_name, qtd: i.quantity, unitario: i.unit_price, subtotal: cent(i.unit_price * i.quantity) })),
+            bruto: valorFiado(linhas), desconto: 0, total: valorFiado(linhas), pagamentos: [], recebido: null, troco: null,
+          });
         }
       } catch {
         /* Deu erro na gravação: devolve o que estava na tela para não perder venda. */
         setCarrinho(snapshot);
+        setObservacao(observacaoAnterior);
         setComandaAtiva(contaAnterior);
       }
     },
-    [carrinho, comandaAtiva, gravando, linhasParaBanco, mutacao, mutacaoItens, queryClient],
+    [carrinho, comandaAtiva, gravando, linhasParaBanco, mutacao, mutacaoItens, queryClient, observacao],
   );
 
   const anotar = useCallback(() => {
@@ -548,6 +576,7 @@ function VendasPage() {
     }
     /* Somar itens: o que já estava selecionado continua — é justamente o que a
        pessoa quer lançar nessa conta. Nada do que já foi gravado é reescrito. */
+    setObservacao(comanda.observacao ?? "");
     setComandaAtiva({ id: comanda.id, label: comanda.label, fiado: comanda.fiado ?? false, desconto: comanda.desconto ?? 0, ...(comanda.opened_at ? { abertura: comanda.opened_at } : {}), somando: !receber, jaNaConta });
     setDestino(null);
     setNomeando(false);
@@ -591,6 +620,7 @@ function VendasPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       /* Modal aberto manda no teclado: nada aqui atropela o que está na frente. */
+      if (recibo) return;
       if (cobrando || nomeando) {
         if (e.key === "Escape") return;
       }
@@ -634,7 +664,7 @@ function VendasPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [adicionar, anotar, limpar, termo, rapidos, carrinho.length, cobrando, nomeando]);
+  }, [adicionar, anotar, limpar, termo, rapidos, carrinho.length, cobrando, nomeando, recibo]);
 
   const onBuscaKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown") {
@@ -1037,6 +1067,8 @@ function VendasPage() {
         <ModalCobranca
           bruto={total}
           alvo={alvoAtual}
+          observacao={observacao}
+          setObservacao={setObservacao}
           estado={cobranca}
           set={ajustarCobranca}
           pendente={gravando}
@@ -1049,6 +1081,8 @@ function VendasPage() {
       {nomeando ? (
         <ModalCliente
           total={total}
+          observacao={observacao}
+          setObservacao={setObservacao}
           nome={nomeCliente}
           setNome={setNomeCliente}
           pendente={gravando}

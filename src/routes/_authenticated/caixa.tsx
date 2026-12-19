@@ -10,6 +10,7 @@ import {
   CreditCard,
   QrCode,
   ReceiptText,
+  TriangleAlert,
   Undo2,
   Wallet,
   CheckCircle2,

@@ -1,0 +1,1 @@
+ALTER POLICY cash_closings_create ON public.cash_closings WITH CHECK(tenant_id=(SELECT private.current_tenant_id()) AND created_by=(SELECT auth.uid())); ALTER POLICY cash_closings_read ON public.cash_closings USING(tenant_id=(SELECT private.current_tenant_id())); DROP INDEX IF EXISTS public.cash_moves_finance_period_idx; DROP INDEX IF EXISTS public.expenses_finance_period_idx;

@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { FormFiado } from "./form-fiado";
+import { CampoObservacao } from "./campo-observacao";
 import type { FiadoEntrada } from "@/lib/fiado";
 import { useConfirmar } from "@/components/confirmar";
 import { brl } from "@/lib/config";
@@ -43,6 +44,8 @@ export function ModalCobranca({
   onFechar,
   onConfirmar,
   onFiado,
+  observacao = "",
+  setObservacao,
 }: {
   bruto: number;
   alvo: string | null;
@@ -52,6 +55,8 @@ export function ModalCobranca({
   onFechar: () => void;
   onConfirmar: () => void;
   onFiado?: (dados: FiadoEntrada) => void;
+  observacao?: string;
+  setObservacao?: (valor: string) => void;
 }) {
   const [fiado, setFiado] = useState(false);
   const {
@@ -248,6 +253,7 @@ export function ModalCobranca({
           ) : null}
         </div>
 
+        {setObservacao ? <div className="mt-4 px-6"><CampoObservacao valor={observacao} onChange={setObservacao} disabled={pendente} /></div> : null}
         {onFiado ? <div className="px-6 py-4"><button type="button" aria-pressed={fiado} disabled={pendente || partes.length > 0} onClick={() => setFiado((v) => !v)} className="press w-full rounded-xl border-2 border-warning/50 bg-warning-soft px-4 py-3 text-sm font-black text-warning-foreground disabled:opacity-50">{fiado ? "Fiado selecionado" : "Fiado / Anotar na conta"}</button>{partes.length > 0 ? <p className="mt-1 text-xs text-muted-foreground">Remova as partes do pagamento antes de anotar toda a venda no fiado.</p> : null}</div> : null}
         {fiado && onFiado ? <FormFiado total={aPagar} nomeInicial={alvo} pendente={pendente} onConfirmar={onFiado} onVoltar={() => setFiado(false)} /> : <>
         {/* Desconto abre uma janelinha; dividir é uma chave. O corpo fica limpo. */}

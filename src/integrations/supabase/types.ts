@@ -14,6 +14,63 @@ export type Database = {
   }
   public: {
     Tables: {
+      cash_closings: {
+        Row: {
+          client_op_id: string
+          counted: number
+          created_at: string
+          created_by: string
+          cutoff_at: string
+          difference: number
+          expected: number
+          id: string
+          note: string | null
+          period_end: string
+          period_start: string
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          client_op_id: string
+          counted: number
+          created_at?: string
+          created_by: string
+          cutoff_at: string
+          difference: number
+          expected: number
+          id?: string
+          note?: string | null
+          period_end: string
+          period_start: string
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          client_op_id?: string
+          counted?: number
+          created_at?: string
+          created_by?: string
+          cutoff_at?: string
+          difference?: number
+          expected?: number
+          id?: string
+          note?: string | null
+          period_end?: string
+          period_start?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cash_closings_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       cash_moves: {
         Row: {
           amount: number
@@ -281,6 +338,7 @@ export type Database = {
           fiado_vencimento: string | null
           id: string
           label: string
+          observacao: string | null
           opened_at: string
           payment_method: Database["public"]["Enums"]["payment_method"] | null
           payment_method_2: Database["public"]["Enums"]["payment_method"] | null
@@ -303,6 +361,7 @@ export type Database = {
           fiado_vencimento?: string | null
           id?: string
           label?: string
+          observacao?: string | null
           opened_at?: string
           payment_method?: Database["public"]["Enums"]["payment_method"] | null
           payment_method_2?:
@@ -326,6 +385,7 @@ export type Database = {
           fiado_vencimento?: string | null
           id?: string
           label?: string
+          observacao?: string | null
           opened_at?: string
           payment_method?: Database["public"]["Enums"]["payment_method"] | null
           payment_method_2?:
@@ -658,6 +718,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      cash_balance: { Args: { p_before: string }; Returns: number }
+      finance_summary: {
+        Args: { p_end: string; p_start: string }
+        Returns: Json
+      }
       kirvano: { Args: { "": Json }; Returns: Json }
     }
     Enums: {

@@ -89,6 +89,7 @@ export type ComandaCard = {
   valor?: number;
   fiado_telefone?: string | null;
   fiado_observacao?: string | null;
+  observacao?: string | null;
   fiado_vencimento?: string | null;
   id: string;
   label: string;

@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Minus, Plus, Printer, ReceiptText } from "lucide-react";
+import { Check, Minus, Plus, Printer, ReceiptText } from "lucide-react";
 import { toast } from "sonner";
 import { Modal } from "@/components/modal";
-import { FolhaRecibo } from "@/components/recibo/recibo";
+import { FolhaProducao, FolhaRecibo } from "@/components/recibo/recibo";
 import { reciboPadrao, useConfig, type ReciboConfig } from "@/lib/config";
 import { cnpj as mascaraCnpj, cnpjValido, inteiro } from "@/lib/campos";
 import type { ReciboDados } from "@/lib/recibo";
@@ -12,22 +12,21 @@ import { cn } from "@/lib/utils";
 const exemplo: ReciboDados = {
   id: "00000000-0000-0000-0000-0000000a1b2c3",
   label: "Mesa 3",
+  tipo: "comanda",
   operador: "Elaine",
   data: new Date().toISOString(),
+  observacaoPedido: "Entregar separado. Sem colher no açaí.",
   itens: [
-    { nome: "Açaí 500ml", qtd: 2, unitario: 20, subtotal: 40 },
+    { nome: "Açaí 500ml · Banana · Sem leite em pó", qtd: 2, unitario: 20, subtotal: 40 },
     { nome: "Sundae morango", qtd: 1, unitario: 18.5, subtotal: 18.5 },
     { nome: "Bolo fatia", qtd: 3, unitario: 9, subtotal: 27 },
   ],
   bruto: 85.5,
   desconto: 5.5,
   total: 80,
-  pagamentos: [
-    { forma: "pix", valor: 50 },
-    { forma: "cash", valor: 30 },
-  ],
-  recebido: 50,
-  troco: 20,
+  pagamentos: [],
+  recebido: null,
+  troco: null,
 };
 
 const campo =
@@ -43,14 +42,17 @@ function Chave({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-1 py-1.5 text-sm hover:bg-secondary/50">
+    <label className={cn("group flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border-2 px-3 py-3 text-sm transition-colors motion-reduce:transition-none", valor ? "border-primary/50 bg-primary/10" : "border-border bg-card hover:bg-secondary/30")}>
       <input
         type="checkbox"
         checked={valor}
         onChange={(e) => onChange(e.target.checked)}
-        className="size-5 shrink-0 accent-[var(--color-primary)]"
+        className="peer sr-only"
       />
-      <span className="font-bold">{rotulo}</span>
+      <span aria-hidden="true" className={cn("grid size-6 shrink-0 place-items-center rounded-lg border-2 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-ring", valor ? "border-primary bg-primary text-primary-foreground" : "border-border bg-secondary/30")}>
+        {valor ? <Check className="size-4" strokeWidth={3} /> : null}
+      </span>
+      <span className="min-w-0 flex-1 font-bold">{rotulo}</span>
     </label>
   );
 }
@@ -64,9 +66,10 @@ function Grupo({ titulo, children }: { titulo: string; children: React.ReactNode
   );
 }
 /** Uma pergunta por vez: a rolagem fica curta e o papel do lado não some. */
-type Aba = "papel" | "cabecalho" | "corpo" | "rodape";
+type Aba = "papel" | "comanda" | "cabecalho" | "corpo" | "rodape";
 const abas: { chave: Aba; rotulo: string }[] = [
   { chave: "papel", rotulo: "Papel" },
+  { chave: "comanda", rotulo: "Comanda" },
   { chave: "cabecalho", rotulo: "Cabeçalho" },
   { chave: "corpo", rotulo: "Corpo" },
   { chave: "rodape", rotulo: "Rodapé" },
@@ -79,6 +82,7 @@ export function CartaoRecibo() {
   const [aberto, setAberto] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [aba, setAba] = useState<Aba>("papel");
+  const [viaPreview, setViaPreview] = useState<"cliente" | "cozinha">("cliente");
   const r: ReciboConfig = { ...reciboPadrao, ...(config.recibo ?? {}) };
   const set = (patch: Partial<ReciboConfig>) => setConfig({ recibo: { ...r, ...patch } });
 
@@ -89,7 +93,7 @@ export function CartaoRecibo() {
       <section className="rounded-2xl border border-border bg-card p-5">
         <span className="eyebrow flex items-center gap-1.5 text-muted-foreground">
           <ReceiptText className="size-4" />
-          Recibo
+          Recibo e comanda
         </span>
         <p className="mt-2 font-display text-xl tracking-wide">
           {r.largura === "a4" ? "Folha A4" : `Bobina ${r.largura}`}
@@ -103,15 +107,16 @@ export function CartaoRecibo() {
           className="press mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-xl border-2 border-border font-bold hover:border-primary"
         >
           <ReceiptText className="size-4" />
-          Personalizar recibo
+          Personalizar impressão
         </button>
       </section>
 
       {aberto ? (
         <Modal
-          titulo="Recibo"
-          subtitulo="Mexa nas chaves e veja o papel mudar do lado."
+          titulo="Recibo e comanda"
+          subtitulo="Configure o papel do cliente e da cozinha. Veja o resultado antes de imprimir."
           onFechar={() => setAberto(false)}
+          largo
           rodape={
             <>
               <button
@@ -126,7 +131,7 @@ export function CartaoRecibo() {
                 onClick={() => {
                   document.body.dataset["recibo"] = r.largura === "a4" ? "a4" : "bobina";
                   window.print();
-                  toast.success("Enviado para a impressora");
+                  toast.info("Janela de impressão aberta para a via selecionada.");
                 }}
                 className="press flex h-14 items-center gap-2 rounded-xl border-2 border-border px-5 font-bold"
               >
@@ -136,18 +141,18 @@ export function CartaoRecibo() {
             </>
           }
         >
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+          <div className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
             {/* Coluna das opções: rola sozinha, para o papel do lado nunca
                 sair do campo de visão enquanto a dona mexe nas chaves. */}
-            <div className="order-2 flex min-h-0 flex-col lg:order-1 lg:h-[64vh]">
+            <div className="order-2 flex min-h-0 min-w-0 flex-col lg:order-1 lg:h-[min(64vh,38rem)]">
               <div className="sticky top-0 z-10 -mx-1 flex gap-1 overflow-x-auto bg-card/95 px-1 pb-2 backdrop-blur">
                 {abas.map((a) => (
                   <button
                     key={a.chave}
                     type="button"
-                    onClick={() => setAba(a.chave)}
+                    onClick={() => { setAba(a.chave); if (a.chave === "comanda") setViaPreview("cozinha"); }}
                     className={cn(
-                      "press h-10 shrink-0 rounded-xl border-2 px-3 text-xs font-black uppercase tracking-wide",
+                      "press h-11 shrink-0 rounded-xl border-2 px-3 text-xs font-black uppercase tracking-wide",
                       aba === a.chave
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-secondary/40 text-muted-foreground",
@@ -162,6 +167,14 @@ export function CartaoRecibo() {
               {aba === "papel" ? (
               <section className="rounded-xl border border-border p-3">
                 <span className="eyebrow text-muted-foreground">Papel</span>
+                <label className="mt-3 block text-sm font-bold">Vias padrão do atendimento
+                  <select value={r.vias ?? "duas"} onChange={(e) => set({ vias: e.target.value as NonNullable<ReciboConfig["vias"]> })} className={campo}>
+                    <option value="duas">Cliente + cozinha (2 vias)</option>
+                    <option value="cliente">Apenas cliente</option>
+                    <option value="cozinha">Apenas cozinha</option>
+                  </select>
+                  <span className="mt-1 block text-xs font-normal text-muted-foreground">Pode mudar na hora de imprimir. O recebimento de uma conta começa só com a via do cliente. A impressora da comanda tem seu próprio padrão.</span>
+                </label>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {(["58mm", "80mm", "a4"] as const).map((l) => (
                     <button
@@ -197,6 +210,33 @@ export function CartaoRecibo() {
                   ))}
                 </div>
               </section>
+              ) : null}
+
+              {aba === "comanda" ? (
+                <section className="rounded-xl border border-border bg-secondary/20 p-4">
+                  <span className="eyebrow text-muted-foreground">Produção / cozinha</span>
+                  <p className="mt-2 text-sm text-muted-foreground">Itens em destaque, sem preços nem pagamentos. Estas opções não alteram a fila de preparo.</p>
+                  <label className="mt-4 block text-sm font-bold">Ao tocar na impressora da comanda
+                    <select className={campo} value={r.comandaVias ?? "cozinha"} onChange={(e) => set({ comandaVias: e.target.value as NonNullable<ReciboConfig["comandaVias"]> })}>
+                      <option value="cozinha">Só cozinha</option>
+                      <option value="duas">Cliente + cozinha (2 vias)</option>
+                      <option value="cliente">Só cliente</option>
+                    </select>
+                  </label>
+                  <p className="mt-1 text-xs text-muted-foreground">Padrão das contas comuns. Fiados abrem a prévia do cliente; receber uma conta continua sem reimprimir produção.</p>
+                  <label className="mt-4 block text-sm font-bold">Letra dos itens na cozinha
+                    <select className={campo} value={r.cozinhaFonte ?? "normal"} onChange={(e) => set({ cozinhaFonte: e.target.value as NonNullable<ReciboConfig["cozinhaFonte"]> })}>
+                      <option value="pequena">Pequena · mais compacta</option>
+                      <option value="normal">Normal · leitura equilibrada</option>
+                      <option value="grande">Grande · leitura à distância</option>
+                    </select>
+                  </label>
+                  <div className="mt-4 space-y-2">
+                    <Chave rotulo="Destacar adicionais e opções" valor={r.cozinhaDestaqueOpcoes ?? true} onChange={(v) => set({ cozinhaDestaqueOpcoes: v })} />
+                    <Chave rotulo="Data e hora do pedido" valor={r.cozinhaDataHora ?? true} onChange={(v) => set({ cozinhaDataHora: v })} />
+                    <Chave rotulo="Nome de quem atendeu (quando disponível)" valor={r.cozinhaOperador ?? false} onChange={(v) => set({ cozinhaOperador: v })} />
+                  </div>
+                </section>
               ) : null}
 
               {aba === "cabecalho" ? (
@@ -367,7 +407,7 @@ export function CartaoRecibo() {
 
             {/* Espelho do papel: fica colado no topo para a mudança acontecer
                 dentro do campo de visão, no mesmo instante do clique. */}
-            <div className="order-1 lg:order-2 lg:sticky lg:top-0">
+            <div className="order-1 min-w-0 lg:order-2 lg:sticky lg:top-0">
               <div className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 bg-card/95 pb-2 backdrop-blur">
                 <span className="eyebrow truncate text-muted-foreground">
                   Como vai sair · {r.largura === "a4" ? "A4" : `bobina ${r.largura}`}
@@ -379,7 +419,7 @@ export function CartaoRecibo() {
                     onClick={() =>
                       setZoom((z) => Math.max(0.6, Math.round((z - 0.15) * 100) / 100))
                     }
-                    className="press grid size-9 place-items-center rounded-lg border-2 border-border font-black"
+                    className="press grid size-11 place-items-center rounded-lg border-2 border-border font-black"
                   >
                     <Minus className="size-4" />
                   </button>
@@ -392,27 +432,28 @@ export function CartaoRecibo() {
                     onClick={() =>
                       setZoom((z) => Math.min(1.6, Math.round((z + 0.15) * 100) / 100))
                     }
-                    className="press grid size-9 place-items-center rounded-lg border-2 border-border font-black"
+                    className="press grid size-11 place-items-center rounded-lg border-2 border-border font-black"
                   >
                     <Plus className="size-4" />
                   </button>
                 </div>
               </div>
 
-              <div className="overflow-auto rounded-2xl bg-[repeating-linear-gradient(45deg,var(--color-secondary)_0_10px,transparent_10px_20px)] p-4 shadow-inner">
+              <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-secondary p-1" role="group" aria-label="Via da prévia">
+                {(["cliente", "cozinha"] as const).map((via) => <button key={via} type="button" aria-pressed={viaPreview === via} onClick={() => setViaPreview(via)} className={cn("press h-11 rounded-lg px-3 text-sm font-bold transition-colors", viaPreview === via ? "bg-card text-foreground shadow-sm" : "text-muted-foreground")}>
+                  {via === "cliente" ? "Cliente" : "Cozinha"}
+                </button>)}
+              </div>
+              <div className="overflow-auto rounded-2xl border border-border bg-secondary/40 px-4 py-6 shadow-inner">
                 <div
-                  className="print-area mx-auto w-fit origin-top bg-white shadow-2xl ring-1 ring-black/10 transition-transform duration-200"
+                  className={cn("print-area mx-auto w-fit origin-top bg-card shadow-xl ring-1 ring-border transition-transform duration-200 motion-reduce:transition-none", r.largura !== "a4" && "recibo-bobina-preview")}
                   style={{ transform: `scale(${zoom})` }}
                 >
-                  <FolhaRecibo
-                    dados={exemplo}
-                    loja={{ ...config, recibo: r }}
-                    formato={r.largura === "a4" ? "a4" : "bobina"}
-                  />
+                  {viaPreview === "cozinha" ? <FolhaProducao dados={exemplo} loja={{ ...config, recibo: r }} formato={r.largura === "a4" ? "a4" : "bobina"} /> : <FolhaRecibo dados={exemplo} loja={{ ...config, recibo: r }} formato={r.largura === "a4" ? "a4" : "bobina"} />}
                 </div>
               </div>
               <p className="mt-2 text-center text-[0.6875rem] font-bold text-muted-foreground">
-                Papel de verdade, com uma venda de exemplo — muda a cada toque.
+                Exemplo fictício com observação — muda a cada ajuste. O acabamento do papel não é impresso.
               </p>
             </div>
           </div>

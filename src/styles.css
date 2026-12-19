@@ -667,6 +667,27 @@
 }
 
 /* Impressão: uma folha limpa, sem menu nem botões. */
+.recibo-impressao { display: none; }
+.recibo-previa .recibo-folha { max-width: 100%; overflow-wrap: anywhere; }
+
+/* Acabamento só da prévia: não muda as medidas nem o corte da impressora. */
+@media screen {
+  .recibo-bobina-preview { position: relative; }
+  .recibo-bobina-preview::before,
+  .recibo-bobina-preview::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 8px;
+    background: var(--card);
+    clip-path: polygon(0 100%, 0 0, 5% 100%, 10% 0, 15% 100%, 20% 0, 25% 100%, 30% 0, 35% 100%, 40% 0, 45% 100%, 50% 0, 55% 100%, 60% 0, 65% 100%, 70% 0, 75% 100%, 80% 0, 85% 100%, 90% 0, 95% 100%, 100% 0, 100% 100%);
+    pointer-events: none;
+  }
+  .recibo-bobina-preview::before { top: -7px; }
+  .recibo-bobina-preview::after { bottom: -7px; transform: rotate(180deg); }
+}
+
 @media print {
   .no-print {
     display: none !important;
@@ -684,6 +705,7 @@
   .print-area {
     overflow: visible !important;
     padding: 0 !important;
+    transform: none !important;
   }
 
   * {
@@ -712,10 +734,21 @@
     max-width: none !important;
     padding: 0 !important;
   }
+  /* Papel fora do modal: nenhuma altura/transformação corta a impressão. */
+  body[data-vias] > :not(.recibo-impressao) { display: none !important; }
+  body[data-vias] { visibility: visible; }
+  .recibo-impressao { display: block; margin: 0; color: #000; }
+  .recibo-impressao .recibo-via-cliente { break-after: page; page-break-after: always; }
+  .recibo-item, .recibo-folha tr { break-inside: avoid; }
+  .recibo-folha { box-sizing: border-box; overflow-wrap: anywhere; }
+  .recibo-folha td, .recibo-folha th { overflow-wrap: anywhere; }
+  .recibo-impressao .recibo-folha { padding: 2mm !important; }
+  body[data-recibo="bobina"] .recibo-impressao { width: 80mm; max-width: 100%; }
+  body[data-recibo="bobina"] .recibo-impressao:has([data-largura="58mm"]) { width: 58mm !important; }
 }
 
 @page {
-  margin: 8mm;
+  margin: 0;
 }
 
 

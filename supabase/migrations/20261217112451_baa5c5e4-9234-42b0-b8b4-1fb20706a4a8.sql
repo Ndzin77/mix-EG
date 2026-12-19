@@ -1,0 +1,1 @@
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS observacao text; ALTER TABLE public.orders ADD CONSTRAINT orders_observacao_length CHECK (observacao IS NULL OR char_length(observacao) <= 500);

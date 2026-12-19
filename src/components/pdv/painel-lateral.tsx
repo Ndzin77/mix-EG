@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   ChevronDown,
   Printer,
+  Plus,
   Eye,
   EyeOff,
   Info,
@@ -21,7 +22,7 @@ import { cn } from "@/lib/utils";
 import { cancelarComanda, listarComandas } from "@/lib/vendas.functions";
 
 import { ModalRecibo } from "@/components/recibo/recibo";
-import type { ReciboDados } from "@/lib/recibo";
+import { previaDaConta, type ReciboDados } from "@/lib/recibo";
 import { situacaoFiado } from "@/lib/fiado";
 import { norm, type ComandaCard } from "./comum";
 import { EditorSalao } from "./editor-salao";
@@ -110,6 +111,7 @@ export function PainelLateral({
         desconto: Number(c.discount ?? 0),
         fiado_telefone: c.fiado_telefone,
         fiado_observacao: c.fiado_observacao,
+        observacao: c.observacao,
         fiado_vencimento: c.fiado_vencimento,
         valor: Number(c.total ?? 0),
         min: Math.max(0, Math.round((agora - new Date(c.opened_at).getTime()) / 60000)),
@@ -524,25 +526,22 @@ export function PainelLateral({
                 ) : null}
 
                 {/* Ações sempre visíveis: quem está no balcão não descobre botão passando o mouse. */}
-                <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
+                <div className="mt-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
                   <button
                     onClick={() => onAbrir(c, true)}
-                    className="press rounded-lg bg-success px-2 py-2 text-center text-xs font-black uppercase tracking-wide text-success-foreground hover:glow-success"
+                    className="press col-span-3 flex h-12 items-center justify-center rounded-xl bg-success px-2 py-2 text-center text-xs font-black uppercase tracking-wide text-success-foreground hover:glow-success"
                   >
                     {visivel(c.id) ? `Receber R$ ${brl(c.valor)}` : "Receber"}
                   </button>
-                  {c.fiado ? <button type="button" aria-label={`Reimprimir prévia de ${c.label}`} onClick={() => setRecibo({
-                    id: c.id, tipo: "fiado", label: c.label, data: c.opened_at,
-                    observacao: c.fiado_observacao, vencimento: c.fiado_vencimento,
-                    itens: c.itens.map((it) => ({ nome: it.product_name, qtd: it.quantity, unitario: it.unit_price, subtotal: Math.round(it.unit_price * it.quantity * 100) / 100 })),
-                    bruto: c.valor + c.desconto, desconto: c.desconto, total: c.valor, pagamentos: [], recebido: null, troco: null,
-                  })} className="press flex items-center gap-1 rounded-lg bg-secondary px-3 py-2 text-xs font-bold"><Printer className="size-4" /> Prévia</button> : <button
+                  <button type="button" aria-label={`Imprimir ${c.fiado ? "prévia" : "comanda"} de ${c.label}`} title="Abrir impressão sem registrar pagamento" onClick={() => setRecibo(previaDaConta(c, config.recibo?.comandaVias ?? "cozinha"))}
+                    className={cn("press order-2 flex h-11 items-center justify-center gap-2 rounded-xl bg-secondary px-2 text-xs font-bold transition-colors hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary", c.fiado && "col-span-2")}><Printer className="size-4 shrink-0" /><span>{c.fiado ? "Prévia" : "Cozinha"}</span></button>
+                  {!c.fiado ? <button
                     onClick={() => onAbrir(c, false)}
                     title="Adicionar mais itens nesta conta"
-                    className="press rounded-lg bg-secondary px-3 py-2 text-xs font-bold transition-colors hover:bg-primary-soft"
+                    className="press order-1 flex h-11 items-center justify-center gap-1.5 rounded-xl bg-secondary px-2 text-xs font-bold transition-colors hover:bg-primary-soft"
                   >
-                    + Itens
-                  </button>}
+                    <Plus className="size-4 shrink-0" /> Itens
+                  </button> : null}
                   <button
                     onClick={async () => {
                       const ok = await confirmar({
@@ -555,7 +554,7 @@ export function PainelLateral({
 
                     title="Cancelar esta comanda"
                     aria-label={`Cancelar comanda de ${c.label}`}
-                    className="press rounded-lg bg-secondary px-2 py-2 text-muted-foreground transition-colors hover:bg-danger-soft hover:text-danger"
+                    className="press order-3 grid size-11 place-items-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-danger-soft hover:text-danger focus-visible:outline-2 focus-visible:outline-danger"
                   >
                     <Trash2 className="size-4" />
                   </button>
@@ -566,7 +565,6 @@ export function PainelLateral({
         )}
       </div>
 
-      {recibo ? <ModalRecibo dados={recibo} loja={config} onFechar={() => setRecibo(null)} /> : null}
       <div className="shrink-0 space-y-1 border-t border-border bg-warning-soft/40 p-4">
         <div className="flex items-baseline justify-between text-sm">
           <span className="eyebrow text-muted-foreground">{caderno ? "Fiados a receber" : "Falta receber"}</span>
@@ -594,8 +592,10 @@ export function PainelLateral({
           conta={contaDoDetalhe}
           onFechar={() => setDetalhe(null)}
           onAbrir={onAbrir}
+          onImprimir={(conta) => setRecibo(previaDaConta(conta, config.recibo?.comandaVias ?? "cozinha"))}
         />
       ) : null}
+      {recibo ? <ModalRecibo dados={recibo} loja={config} onFechar={() => setRecibo(null)} /> : null}
     </>
 
   );
